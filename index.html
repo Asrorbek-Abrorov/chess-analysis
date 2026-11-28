@@ -43,9 +43,9 @@ p{margin:0 0 10px}
 .tabs{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;background:var(--card);
   border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0);z-index:5}
 .tabs div{display:flex;width:100%;max-width:560px}
-.tabs button{flex:1;height:54px;font-weight:500;color:var(--muted);position:relative}
+.tabs button{flex:1;height:54px;font-weight:500;font-size:14px;color:var(--muted);position:relative}
 .tabs button[aria-current="true"]{color:var(--ink)}
-.tabs button[aria-current="true"]::after{content:"";position:absolute;left:28%;right:28%;top:0;height:3px;background:var(--accent);border-radius:0 0 3px 3px}
+.tabs button[aria-current="true"]::after{content:"";position:absolute;left:22%;right:22%;top:0;height:3px;background:var(--accent);border-radius:0 0 3px 3px}
 
 /* forms and buttons */
 .field{display:flex;gap:8px;margin:14px 0}
@@ -82,9 +82,30 @@ textarea{width:100%;min-height:130px;font-size:13px;resize:vertical}
 .back{color:var(--accent);font-weight:500;padding:6px 0}
 .badge{font-size:13px;font-weight:600;padding:3px 9px;border-radius:99px;color:#fff;background:var(--draw);white-space:nowrap}
 .badge.win{background:var(--good)} .badge.loss{background:var(--bad)}
-.board-wrap{margin:0 -14px;background:var(--walnut)}
+.board-wrap{margin:0 -14px;background:var(--walnut);display:flex;touch-action:pan-y}
 @media(min-width:561px){.board-wrap{margin:0;border-radius:6px;overflow:hidden}}
-svg.board{display:block;width:100%;height:auto;touch-action:manipulation}
+svg.board{display:block;flex:1;min-width:0;height:auto;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+svg.board .pc{pointer-events:none}
+svg.board.live [data-sq]{cursor:pointer}
+.evalbar{width:12px;flex:none;display:flex;flex-direction:column;justify-content:flex-end;background:#22312D}
+.evalbar.me-black{background:#FBF7EE}
+.evalbar i{display:block;background:#FBF7EE;transition:height .25s ease}
+.evalbar.me-black i{background:#22312D}
+.clock{font:500 14px var(--notation);font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.why-text{margin-top:6px;font-size:14px}
+.feedback{min-height:96px;padding:10px 0 4px}
+.feedback .verdict{font:600 20px/1.2 var(--notation)}
+.feedback .verdict.good{color:var(--good)} .feedback .verdict.bad{color:var(--bad)} .feedback .verdict.meh{color:var(--warn)}
+.btn-row{display:flex;gap:8px;margin-top:10px}
+.btn-row .btn{flex:1;text-align:center}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0}
+.card h2{margin-top:0}
+.pill-list{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.pill-list button{border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:6px 12px;font-size:14px}
+.pill-list button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.log{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.log li{padding:5px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
+.log b{font-family:var(--notation);font-size:16px}
 .caption{min-height:74px;padding:10px 0 4px}
 .caption .mv{font:600 20px/1.2 var(--notation)}
 .caption .mv .tag{font:600 13px var(--ui);margin-left:8px;padding:2px 8px;border-radius:99px;color:#fff;vertical-align:3px}
@@ -142,7 +163,7 @@ symbol circle.cut{fill:var(--cut);stroke:none}
 <body>
 <div id="app"><main class="view" id="view"></main></div>
 <nav class="tabs" id="tabs" hidden><div>
-  <button data-tab="games">Games</button><button data-tab="openings">Openings</button><button data-tab="stats">Stats</button>
+  <button data-tab="games">Games</button><button data-tab="train">Train</button><button data-tab="openings">Openings</button><button data-tab="stats">Stats</button><button data-tab="scout">Scout</button>
 </div></nav>
 
 <!-- Chess pieces: simple original silhouettes -->
@@ -1923,10 +1944,16 @@ var API = "https://api.chess.com/pub";
 var SPEEDS = { fast: 150, normal: 300, deep: 800 };      // engine milliseconds per position
 var BLUNDER = 15, MISTAKE = 10, INACCURACY = 5;           // drop in winning chances, percentage points
 var MONTHS_PER_LOAD = 3;
+var TRAIN_DAYS = [1, 3, 7, 16, 35];                        // a solved position comes back after this many days
+var PUZZLES_PER_SESSION = 12;
+var DRILL_MOVES = 12;                                      // the opening trainer stops after this many moves
+var DATA_VERSION = 2;
 var DRAW_CODES = ["agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"];
 var PHASE_NAMES = { o: "Opening", m: "Middlegame", e: "Endgame" };
 var KIND_WORD = { blunder: "Blunder", mistake: "Mistake", inaccuracy: "Inaccuracy" };
 var KIND_SIGN = { blunder: "??", mistake: "?", inaccuracy: "?!" };
+var PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+var PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
 /* ---------- Telegram ---------- */
 var tg = (window.Telegram && window.Telegram.WebApp) || null;
@@ -1939,15 +1966,14 @@ function applyTheme() {
 try { if (tg) { tg.ready(); tg.expand(); tg.disableVerticalSwipes && tg.disableVerticalSwipes(); tg.onEvent && tg.onEvent("themeChanged", applyTheme); } } catch (e) {}
 applyTheme();
 
-/* ---------- storage ---------- */
+/* ---------- storage on this device ---------- */
 var store = {
   get: function (key, fallback) { try { var v = localStorage.getItem("ca:" + key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; } },
   set: function (key, value) {
     try { localStorage.setItem("ca:" + key, JSON.stringify(value)); return true; }
     catch (e) {          // storage full: forget the oldest saved analyses and try once more
       try {
-        var keys = Object.keys(localStorage).filter(function (k) { return k.indexOf("ca:rep:") === 0; }).slice(0, 40);
-        keys.forEach(function (k) { localStorage.removeItem(k); });
+        Object.keys(localStorage).filter(function (k) { return k.indexOf("ca:rep:") === 0; }).slice(0, 40).forEach(function (k) { localStorage.removeItem(k); });
         localStorage.setItem("ca:" + key, JSON.stringify(value)); return true;
       } catch (e2) { return false; }
     }
@@ -1959,10 +1985,15 @@ var state = {
   games: store.get("games", []),          // newest first
   archives: store.get("archives", { all: [], done: [] }),
   speed: store.get("speed", "normal"),
+  progress: store.get("train", {}),       // puzzle id -> [box, due time in seconds]
   tab: "games", filter: null, openColor: "white",
-  game: null                                // the open game: {meta, sans, fens, moves, report, ply, showBest}
+  game: null, train: null, scout: null, synced: 0
 };
+if (store.get("v", 1) < DATA_VERSION) {   // older data has no clock times: fetch the months again
+  state.archives.done = []; store.set("archives", state.archives); store.set("v", DATA_VERSION);
+}
 function saveGames() { store.set("games", state.games); }
+function gameById(id) { for (var i = 0; i < state.games.length; i++) if (state.games[i].id === id) return state.games[i]; return null; }
 
 /* ---------- helpers ---------- */
 function $(sel, root) { return (root || document).querySelector(sel); }
@@ -1970,7 +2001,14 @@ function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function
 function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 function pct(a, b) { return b ? Math.round(a / b * 100) + "%" : "–"; }
 function plural(n, word) { return n + " " + word + (n === 1 ? "" : "s"); }
+function nowSec() { return Math.floor(Date.now() / 1000); }
 function dateText(sec) { var d = new Date(sec * 1000); return d.getDate() + "." + (d.getMonth() + 1 < 10 ? "0" : "") + (d.getMonth() + 1) + "." + d.getFullYear(); }
+function clockText(sec) {
+  sec = Math.max(0, sec); var m = Math.floor(sec / 60), s = sec - m * 60;
+  return m >= 60 ? Math.floor(m / 60) + ":" + (m % 60 < 10 ? "0" : "") + (m % 60) + ":" + (s < 10 ? "0" : "") + Math.floor(s)
+    : m + ":" + (s < 10 ? "0" : "") + (sec < 20 ? s.toFixed(1) : Math.floor(s));
+}
+function listText(items) { return items.length < 2 ? items.join("") : items.slice(0, -1).join(", ") + " and " + items[items.length - 1]; }
 function UserError(message) { this.message = message; }
 
 /* ---------- Chess.com ---------- */
@@ -1999,6 +2037,15 @@ function movetext(pgn) {
   var body = pgn.replace(/\[[^\]]*\]\s*\n/g, "").replace(/\{[^}]*\}/g, "").replace(/\$\d+/g, "").replace(/\s+/g, " ").trim();
   return (fen ? '[SetUp "1"]\n[FEN "' + fen + '"]\n\n' : "") + body;
 }
+function clockTimes(pgn) {                 // seconds left after each move, in move order
+  var out = [], re = /\[%clk (\d+):(\d+):(\d+(?:\.\d+)?)\]/g, m;
+  while ((m = re.exec(pgn))) out.push(Math.round((+m[1] * 3600 + +m[2] * 60 + +m[3]) * 10) / 10);
+  return out;
+}
+function timeControl(g) {                  // {base, inc} in seconds, or null for daily games and games without clocks
+  var m = /^(\d+)(?:\+(\d+))?$/.exec(g.tcs || "");
+  return m && g.clk && g.clk.length ? { base: +m[1], inc: +(m[2] || 0) } : null;
+}
 function gameFromApi(g, user) {
   if ((g.rules || "chess") !== "chess" || !g.pgn) return null;
   var w = g.white || {}, b = g.black || {}, me, opp, color;
@@ -2010,22 +2057,23 @@ function gameFromApi(g, user) {
   var names = openingNames(eco);
   return { id: g.url || String(g.uuid), end: g.end_time || 0, color: color, code: code,
     result: code === "win" ? "win" : DRAW_CODES.indexOf(code) >= 0 ? "draw" : "loss",
-    opp: opp.username || "?", ur: me.rating || 0, or: opp.rating || 0, tc: g.time_class || "?",
-    opening: names[0], family: names[1], pgn: movetext(g.pgn) };
+    opp: opp.username || "?", ur: me.rating || 0, or: opp.rating || 0, tc: g.time_class || "?", tcs: g.time_control || "",
+    opening: names[0], family: names[1], pgn: movetext(g.pgn), clk: clockTimes(g.pgn) };
 }
 async function loadGames(user, older) {
   var data = await getJSON(API + "/player/" + encodeURIComponent(user.toLowerCase()) + "/games/archives");
   var all = data.archives || [], done = state.archives.done || [];
   var todo;
   if (older) todo = all.filter(function (u) { return done.indexOf(u) < 0; }).slice(-MONTHS_PER_LOAD);
-  else todo = all.slice(-MONTHS_PER_LOAD).filter(function (u, i, arr) { return done.indexOf(u) < 0 || u === all[all.length - 1]; });
-  var known = {}; state.games.forEach(function (g) { known[g.id] = 1; });
+  else todo = all.slice(-MONTHS_PER_LOAD).filter(function (u) { return done.indexOf(u) < 0 || u === all[all.length - 1]; });
+  var known = {}; state.games.forEach(function (g) { known[g.id] = g; });
   var added = 0;
   for (var i = 0; i < todo.length; i++) {
     var month = await getJSON(todo[i]);
     (month.games || []).forEach(function (raw) {
-      var g = gameFromApi(raw, user);
-      if (g && !known[g.id]) { known[g.id] = 1; state.games.push(g); added++; }
+      var g = gameFromApi(raw, user); if (!g) return;
+      if (!known[g.id]) { known[g.id] = g; state.games.push(g); added++; }
+      else if (!known[g.id].clk) { known[g.id].clk = g.clk; known[g.id].tcs = g.tcs; }     // fill in clocks for games saved by an older version
     });
     if (done.indexOf(todo[i]) < 0) done.push(todo[i]);
   }
@@ -2035,6 +2083,15 @@ async function loadGames(user, older) {
   return added;
 }
 function hasOlder() { var a = state.archives; return (a.all || []).some(function (u) { return (a.done || []).indexOf(u) < 0; }); }
+async function fetchPlayer(user, months) {  // another player's recent games, not saved (for scouting)
+  var data = await getJSON(API + "/player/" + encodeURIComponent(user.toLowerCase()) + "/games/archives");
+  var urls = (data.archives || []).slice(-months), games = [];
+  for (var i = 0; i < urls.length; i++) {
+    var month = await getJSON(urls[i]);
+    (month.games || []).forEach(function (raw) { var g = gameFromApi(raw, user); if (g) games.push(g); });
+  }
+  return games.sort(function (a, b) { return b.end - a.end; });
+}
 
 /* ---------- engine (Stockfish in a web worker) ---------- */
 var engine = null, engineKind = "";
@@ -2047,6 +2104,7 @@ function Engine(backup) {
     this.worker = new Worker(ENGINE_FILE);
   }
   this.waiters = [];
+  this.queue = Promise.resolve();
   this.worker.onmessage = function (e) { var line = String(e.data); self.waiters.slice().forEach(function (w) { w(line); }); };
   this.failed = new Promise(function (_, reject) { self.worker.onerror = function () { reject(new UserError("The chess engine couldn’t load. Check your connection and try again.")); }; });
   this.failed.catch(function () {});
@@ -2067,18 +2125,24 @@ Engine.prototype.start = async function () {
   this.worker.postMessage("setoption name Hash value 32");
   await this.until("isready", function (l) { return l === "readyok" ? true : undefined; }, 20000);
 };
-// Returns {cp, mate, pv} from the side to move's point of view.
+// Returns {cp, mate, pv} from the side to move's point of view. Requests run one after another.
 Engine.prototype.analyse = function (fen, ms) {
-  var last = null;
-  this.worker.postMessage("position fen " + fen);
-  return this.until("go movetime " + ms, function (line) {
-    if (line.indexOf("info ") === 0 && line.indexOf(" pv ") > 0 && line.indexOf("bound") < 0) {
-      var cp = line.match(/score cp (-?\d+)/), mate = line.match(/score mate (-?\d+)/);
-      if (cp || mate) last = { cp: cp ? +cp[1] : null, mate: mate ? +mate[1] : null, pv: line.split(" pv ")[1].trim().split(" ") };
-    } else if (line.indexOf("bestmove") === 0) {
-      return last || { cp: 0, mate: null, pv: [line.split(" ")[1]] };
-    }
-  }, ms + 20000);
+  var self = this;
+  var run = function () {
+    var last = null;
+    self.worker.postMessage("position fen " + fen);
+    return self.until("go movetime " + ms, function (line) {
+      if (line.indexOf("info ") === 0 && line.indexOf(" pv ") > 0 && line.indexOf("bound") < 0) {
+        var cp = line.match(/score cp (-?\d+)/), mate = line.match(/score mate (-?\d+)/);
+        if (cp || mate) last = { cp: cp ? +cp[1] : null, mate: mate ? +mate[1] : null, pv: line.split(" pv ")[1].trim().split(" ") };
+      } else if (line.indexOf("bestmove") === 0) {
+        return last || { cp: 0, mate: null, pv: [line.split(" ")[1]] };
+      }
+    }, ms + 20000);
+  };
+  var result = this.queue.then(run, run);
+  this.queue = result.catch(function () {});
+  return result;
 };
 async function startEngine(backup) {
   var e = new Engine(backup);
@@ -2095,11 +2159,11 @@ function getEngine() {
 }
 
 /* ---------- analysis ---------- */
-function winPct(s) {                       // winning chances (0-100) for White; s is from White's side
+function winPct(s) {                       // winning chances (0-100) for whoever the score s belongs to
   if (s.mate !== null) return s.mate > 0 ? 100 : 0;
   return 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * s.cp)) - 1);
 }
-function evalText(s, sign) {               // sign: 1 if the reader is White, -1 if Black
+function evalText(s, sign) {               // s is from White's side; sign: 1 if the reader is White, -1 if Black
   if (s.mate !== null) { var m = s.mate * sign; return (m > 0 ? "M" : "−M") + Math.abs(m); }
   var p = Math.round(s.cp * sign / 10) / 10;
   return p === 0 ? "0.0" : (p > 0 ? "+" : "−") + Math.abs(p).toFixed(1);
@@ -2122,6 +2186,10 @@ function replay(pgn) {                     // moves and positions of a stored ga
   hist.forEach(function (m) { c.move(m); fens.push(c.fen()); sans.push(m.san); moves.push({ from: m.from, to: m.to, promotion: m.promotion }); });
   return { fens: fens, sans: sans, moves: moves, over: c.in_checkmate() ? "mate" : c.game_over() ? "draw" : "" };
 }
+function sanList(pgn, limit) {             // the first moves of a stored game as plain text, without replaying it
+  return pgn.replace(/\[[^\]]*\]/g, " ").replace(/\d+\.+/g, " ").trim().split(/\s+/)
+    .filter(function (t) { return t && !/^(1-0|0-1|1\/2-1\/2|\*)$/.test(t); }).slice(0, limit);
+}
 function uciToMove(u) { return { from: u.slice(0, 2), to: u.slice(2, 4), promotion: u.length > 4 ? u[4] : undefined }; }
 function moveNo(fen) { var p = fen.split(" "); return p[5] + (p[1] === "w" ? "." : "…"); }
 function sanOf(fen, uci) {                 // one engine move in normal notation, e.g. "Nxe5"
@@ -2137,6 +2205,69 @@ function lineSan(fen, ucis, limit) {       // an engine line in normal notation,
   }
   return out;
 }
+
+/* Why a move was bad, in words. Follows the engine's line and looks at what gets captured. */
+function tradeAlong(fen, ucis, meWhite, plies) {
+  var c = new Chess(fen), lost = [], won = [], balance = 0, lastCapture = false;
+  for (var i = 0; i < ucis.length && (i < plies || (lastCapture && i < plies + 6)); i++) {
+    var mine = (c.turn() === "w") === meWhite, m = c.move(uciToMove(ucis[i]));
+    if (!m) break;
+    lastCapture = !!m.captured;
+    if (m.captured) { (mine ? won : lost).push(m.captured); balance += (mine ? 1 : -1) * PIECE_VALUE[m.captured]; }
+    if (m.promotion) balance += (mine ? 1 : -1) * (PIECE_VALUE[m.promotion] - 1);
+  }
+  return { lost: lost, won: won, balance: balance };
+}
+function piecesText(types, mine) {
+  var order = ["q", "r", "b", "n", "p"], parts = [];
+  order.forEach(function (t) {
+    var n = types.filter(function (x) { return x === t; }).length; if (!n) return;
+    var name = PIECE_NAME[t];
+    parts.push(n > 1 ? ["", "", "two", "three", "four", "five", "six", "seven", "eight"][n] + " " + name + "s" : (t === "q" ? (mine ? "your " : "the ") : "a ") + name);
+  });
+  return listText(parts);
+}
+function netOut(a, b) {                     // drop pieces that were simply exchanged for the same kind
+  a = a.slice(); b = b.slice();
+  for (var i = a.length - 1; i >= 0; i--) { var j = b.indexOf(a[i]); if (j >= 0) { a.splice(i, 1); b.splice(j, 1); } }
+  return [a, b];
+}
+function explain(fenBefore, playedUci, bestPv, replyPv, posBefore, posAfter, meWhite, missedMate, bestSan) {
+  var sgn = meWhite ? 1 : -1;
+  if (missedMate) return "You had a forced checkmate in " + missedMate + " starting with " + bestSan + ".";
+  if (posAfter.mate !== null && posAfter.mate * sgn < 0) {
+    var n = Math.abs(posAfter.mate);
+    return n <= 1 ? "This allows checkmate on the next move." : "This allows a forced checkmate in " + n + ".";
+  }
+  // How many pawns the evaluation fell by. A claim about lost material has to fit this number.
+  var swing = posBefore.mate !== null || posAfter.mate !== null ? 99 : (posBefore.cp - posAfter.cp) * sgn / 100;
+  var horizons = [3, 5, 7];                // look at the immediate tactic first, then at longer lines
+  for (var h = 0; h < horizons.length; h++) {
+    var played = tradeAlong(fenBefore, [playedUci].concat(replyPv), meWhite, horizons[h]);
+    var best = tradeAlong(fenBefore, bestPv, meWhite, horizons[h]);
+    var worse = played.balance - best.balance;
+    if (worse > -1 || swing < 0.5 * -worse) continue;
+    if (played.balance <= -1) {
+      var net = netOut(played.lost, played.won); if (!net[0].length) continue;
+      var reply = replyPv[0] ? uciToMove(replyPv[0]) : null;
+      var how = h === 0 && reply && reply.to === playedUci.slice(2, 4) ? " The piece you moved can simply be taken." : "";
+      return "This loses " + piecesText(net[0], true) + (net[1].length ? " for " + piecesText(net[1], false) : "") + "." + how;
+    }
+    if (best.balance >= 1) {
+      var gain = netOut(best.won, best.lost);
+      return "You could have won " + (gain[0].length && !gain[1].length ? piecesText(gain[0], false) : "material") + " with " + bestSan + ".";
+    }
+  }
+  var before = meWhite ? winPct(posBefore) : 100 - winPct(posBefore), after = meWhite ? winPct(posAfter) : 100 - winPct(posAfter);
+  var text = before >= 65 && after < 35 ? "This turns a winning position into a losing one."
+    : before >= 65 ? "This throws away your advantage."
+    : before >= 35 && after < 35 ? "This turns a level position into a bad one."
+    : before >= 35 ? "This hands the advantage to your opponent."
+    : "This makes a difficult position worse.";
+  return text + (swing >= 3 ? " It gives your opponent a decisive attack or a forced win of material."
+    : " No material is lost at once; the damage is to your position.");
+}
+
 async function analyseGame(g, onProgress, shouldStop) {
   var rp = replay(g.pgn);
   if (!rp || rp.sans.length < 4) throw new UserError("This game is too short to analyse.");
@@ -2167,9 +2298,11 @@ async function analyseGame(g, onProgress, shouldStop) {
     var kind = drop >= BLUNDER ? "blunder" : (drop >= MISTAKE || missedMate) ? "mistake" : drop >= INACCURACY ? "inaccuracy" : "";
     plies.push({ white: white, phase: phase, acc: acc, drop: drop, kind: kind });
     if (white === meWhite && (kind === "blunder" || kind === "mistake")) {
-      moments.push({ ply: i, kind: kind, drop: drop, best: best, bestSan: sanOf(rp.fens[i], best),
-        line: lineSan(rp.fens[i], pos[i].pv, 4).join(" "), punish: sanOf(rp.fens[i + 1], pos[i + 1].pv[0]), ev0: evalText(pos[i], meWhite ? 1 : -1), ev1: evalText(pos[i + 1], meWhite ? 1 : -1),
-        missedMate: missedMate ? Math.abs(pos[i].mate) : 0 });
+      var bestSan = sanOf(rp.fens[i], best), mateIn = missedMate ? Math.abs(pos[i].mate) : 0, why = "";
+      try { why = explain(rp.fens[i], played, pos[i].pv, pos[i + 1].pv, pos[i], pos[i + 1], meWhite, mateIn, bestSan); } catch (e) {}
+      moments.push({ ply: i, kind: kind, drop: Math.round(drop), best: best, bestSan: bestSan,
+        line: lineSan(rp.fens[i], pos[i].pv, 4).join(" "), punish: sanOf(rp.fens[i + 1], pos[i + 1].pv[0]),
+        ev0: evalText(pos[i], meWhite ? 1 : -1), ev1: evalText(pos[i + 1], meWhite ? 1 : -1), missedMate: mateIn, why: why });
     }
   }
   var mine = plies.filter(function (p) { return p.white === meWhite; }), theirs = plies.filter(function (p) { return p.white !== meWhite; });
@@ -2188,31 +2321,208 @@ async function analyseGame(g, onProgress, shouldStop) {
     blunder: count(mine, "blunder"), mistake: count(mine, "mistake"), inaccuracy: count(mine, "inaccuracy")
   };
 }
+function summaryOf(rep) {
+  return { acc: rep.acc, o: rep.ph.o.acc, m: rep.ph.m.acc, e: rep.ph.e.acc, b: rep.blunder, mi: rep.mistake,
+    bo: rep.ph.o.blunder, bm: rep.ph.m.blunder, be: rep.ph.e.blunder };
+}
 function saveReport(g, rep) {
   store.set("rep:" + g.id, rep);
-  g.a = { acc: rep.acc, o: rep.ph.o.acc, m: rep.ph.m.acc, e: rep.ph.e.acc, b: rep.blunder, mi: rep.mistake,
-    bo: rep.ph.o.blunder, bm: rep.ph.m.blunder, be: rep.ph.e.blunder };
+  g.a = summaryOf(rep);
   saveGames();
+  cloud.pushReport(g, rep);
+}
+function analysedGames() {                 // [{g, rep}] for every game with a saved analysis
+  var out = [];
+  state.games.forEach(function (g) { if (!g.a) return; var rep = store.get("rep:" + g.id, null); if (rep) out.push({ g: g, rep: rep }); });
+  return out;
 }
 
-/* ---------- views ---------- */
+/* ---------- sync between devices (Telegram cloud storage) ----------
+   Saved per Telegram account and per bot. It holds your username, your analyses and your training
+   progress, so opening the app on another device shows the same history. Values are limited to
+   4096 characters and there can be at most 1024 of them. */
+var cloud = {
+  keys: null,
+  ok: function () { try { return !!(tg && tg.initData && tg.CloudStorage && (!tg.isVersionAtLeast || tg.isVersionAtLeast("6.9"))); } catch (e) { return false; } },
+  call: function (method, args) {
+    return new Promise(function (resolve) {
+      try { tg.CloudStorage[method].apply(tg.CloudStorage, args.concat([function (err, value) { resolve(err ? null : value); }])); }
+      catch (e) { resolve(null); }
+    });
+  },
+  key: function (id) { return "r_" + id.replace(/^https?:\/\/(www\.)?chess\.com\/game\//, "").replace(/[^A-Za-z0-9_-]/g, "_").slice(-100); },
+  fit: function (rep) {                    // squeeze a report under the size limit
+    var s = JSON.stringify(rep); if (s.length <= 4000) return s;
+    var slim = JSON.parse(s); slim.moments.forEach(function (m) { delete m.line; });
+    s = JSON.stringify(slim); if (s.length <= 4000) return s;
+    slim.moments.forEach(function (m) { delete m.why; });
+    s = JSON.stringify(slim); return s.length <= 4000 ? s : null;
+  },
+  pushReport: function (g, rep) {
+    if (!this.ok() || g.local) return;
+    var value = this.fit(rep), k = this.key(g.id); if (!value) return;
+    if (this.keys && this.keys.length > 1000 && this.keys.indexOf(k) < 0) return;
+    this.call("setItem", [k, value]); if (this.keys && this.keys.indexOf(k) < 0) this.keys.push(k);
+  },
+  pushSettings: function () {
+    if (!this.ok()) return;
+    this.call("setItem", ["user", state.user]); this.call("setItem", ["speed", state.speed]);
+  },
+  pushProgress: function () {              // training progress, split into pieces that fit
+    if (!this.ok()) return;
+    var s = JSON.stringify(state.progress), parts = [];
+    for (var i = 0; i < s.length; i += 3800) parts.push(s.slice(i, i + 3800));
+    if (parts.length > 20) return;
+    for (i = 0; i < parts.length; i++) this.call("setItem", ["t" + i, parts[i]]);
+    this.call("setItem", ["tn", String(parts.length)]);
+  },
+  // Read what other devices saved. Returns the username stored in the cloud (or "").
+  pullSettings: async function () {
+    if (!this.ok()) return "";
+    this.keys = (await this.call("getKeys", [])) || [];
+    var base = (await this.call("getItems", [["user", "speed", "tn"]])) || {};
+    if (base.speed && SPEEDS[base.speed] && !localStorage.getItem("ca:speed")) { state.speed = base.speed; store.set("speed", state.speed); }
+    var n = +base.tn || 0;
+    if (n) {
+      var names = []; for (var i = 0; i < n; i++) names.push("t" + i);
+      var got = (await this.call("getItems", [names])) || {}, text = names.map(function (k) { return got[k] || ""; }).join("");
+      try {
+        var remote = JSON.parse(text), changed = false;
+        Object.keys(remote).forEach(function (id) {         // keep whichever copy is further along
+          var mine = state.progress[id];
+          if (!mine || remote[id][1] > mine[1]) { state.progress[id] = remote[id]; changed = true; }
+        });
+        if (changed) store.set("train", state.progress);
+      } catch (e) {}
+    }
+    return base.user || "";
+  },
+  // Download analyses made elsewhere and upload the ones only this device has.
+  syncReports: async function () {
+    if (!this.ok() || !this.keys) return 0;
+    var self = this, have = {}, wanted = [], pulled = 0;
+    this.keys.forEach(function (k) { have[k] = 1; });
+    state.games.forEach(function (g) { if (!g.local && !g.a && have[self.key(g.id)]) wanted.push(g); });
+    for (var i = 0; i < wanted.length; i += 20) {
+      var chunk = wanted.slice(i, i + 20);
+      var got = (await this.call("getItems", [chunk.map(function (g) { return self.key(g.id); })])) || {};
+      chunk.forEach(function (g) {
+        try { var rep = JSON.parse(got[self.key(g.id)] || ""); if (rep && rep.wp) { store.set("rep:" + g.id, rep); g.a = summaryOf(rep); pulled++; } } catch (e) {}
+      });
+    }
+    if (pulled) saveGames();
+    var up = state.games.filter(function (g) { return !g.local && g.a && !have[self.key(g.id)]; }).slice(0, 60);
+    up.forEach(function (g) { var rep = store.get("rep:" + g.id, null); if (rep) self.pushReport(g, rep); });
+    state.synced = nowSec();
+    return pulled;
+  }
+};
+
+/* ---------- the board ---------- */
+function sqXY(sq, flip) { var f = sq.charCodeAt(0) - 97, r = +sq[1] - 1; return flip ? [(7 - f) * 100, r * 100] : [f * 100, (7 - r) * 100]; }
+// o: {tints: {square: colour}, arrow: {from, to}, dots: [squares], live: true to accept taps}
+function boardSvg(fen, flip, o) {
+  o = o || {};
+  var tints = o.tints || {}, s = '<svg class="board' + (o.live ? " live" : "") + '" viewBox="0 0 800 800" role="img" aria-label="Chess board">';
+  for (var r = 0; r < 8; r++) for (var f = 0; f < 8; f++) {
+    var sq = "abcdefgh"[f] + (r + 1), xy = sqXY(sq, flip), dark = (f + r) % 2 === 0;
+    s += '<rect data-sq="' + sq + '" x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="' + (dark ? "var(--walnut)" : "var(--maple)") + '"/>';
+    if (tints[sq]) s += '<rect pointer-events="none" x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="' + tints[sq] + '"/>';
+    var edge = flip ? [7, 7] : [0, 0], ink = dark ? "var(--maple)" : "var(--walnut)";
+    if (f === edge[0]) s += '<text pointer-events="none" x="' + (xy[0] + 5) + '" y="' + (xy[1] + 20) + '" font-size="17" font-family="var(--ui)" fill="' + ink + '">' + (r + 1) + '</text>';
+    if (r === edge[1]) s += '<text pointer-events="none" x="' + (xy[0] + 84) + '" y="' + (xy[1] + 94) + '" font-size="17" font-family="var(--ui)" fill="' + ink + '">' + "abcdefgh"[f] + '</text>';
+  }
+  var rows = fen.split(" ")[0].split("/");
+  for (var rr = 0; rr < 8; rr++) {
+    var file = 0;
+    for (var k = 0; k < rows[rr].length; k++) {
+      var ch = rows[rr][k];
+      if (/\d/.test(ch)) { file += +ch; continue; }
+      var at = "abcdefgh"[file] + (8 - rr), p = sqXY(at, flip), whitePiece = ch === ch.toUpperCase();
+      s += '<g class="pc" data-at="' + at + '" style="transform:translate(' + p[0] + 'px,' + p[1] + 'px)"><use href="#pc-' + ch.toLowerCase() + '" x="6" y="5" width="88" height="88" ' +
+        (whitePiece ? 'fill="#FBF7EE" stroke="#22312D" stroke-width="3.5" style="--cut:#22312D"' : 'fill="#22312D" stroke="#F2E9D6" stroke-width="2.5" style="--cut:#F2E9D6"') +
+        ' stroke-linejoin="round"/></g>';
+      file++;
+    }
+  }
+  (o.dots || []).forEach(function (sq) {
+    var d = sqXY(sq, flip);
+    s += '<circle pointer-events="none" cx="' + (d[0] + 50) + '" cy="' + (d[1] + 50) + '" r="15" fill="rgba(20,40,34,.38)"/>';
+  });
+  if (o.arrow) {
+    var a = sqXY(o.arrow.from, flip), b = sqXY(o.arrow.to, flip);
+    var x1 = a[0] + 50, y1 = a[1] + 50, x2 = b[0] + 50, y2 = b[1] + 50, ang = Math.atan2(y2 - y1, x2 - x1);
+    var tx = x2 - 30 * Math.cos(ang), ty = y2 - 30 * Math.sin(ang);
+    s += '<g pointer-events="none" fill="#1F9D5C" stroke="#1F9D5C" opacity=".92"><line x1="' + x1 + '" y1="' + y1 + '" x2="' + tx + '" y2="' + ty + '" stroke-width="15" stroke-linecap="round"/>' +
+      '<polygon stroke="none" points="' + x2 + ',' + y2 + ' ' + (tx - 24 * Math.sin(ang)) + ',' + (ty + 24 * Math.cos(ang)) + ' ' + (tx + 24 * Math.sin(ang)) + ',' + (ty - 24 * Math.cos(ang)) + '"/></g>';
+  }
+  return s + '</svg>';
+}
+var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+// Slide the piece that now stands on `to` in from `from`.
+function slidePiece(from, to, flip) {
+  if (reducedMotion) return;
+  var el = document.querySelector('svg.board .pc[data-at="' + to + '"]'); if (!el) return;
+  var a = sqXY(from, flip), b = sqXY(to, flip);
+  el.parentNode.appendChild(el);                               // draw it above the other pieces while it moves
+  el.style.transition = "none"; el.style.transform = "translate(" + a[0] + "px," + a[1] + "px)";
+  el.getBoundingClientRect();
+  el.style.transition = "transform .17s ease-out"; el.style.transform = "translate(" + b[0] + "px," + b[1] + "px)";
+}
+var TINT = { last: "rgba(214,190,60,.5)", bad: "rgba(200,64,44,.55)", good: "rgba(31,157,92,.4)", pick: "rgba(47,111,143,.5)" };
+
+/* Tap a piece, then tap where it goes. `t` holds {chess, sel}; calls onMove(move) for a legal move. */
+function boardTap(t, sq, onMove, redraw) {
+  var c = t.chess, piece = c.get(sq);
+  if (t.sel) {
+    var options = c.moves({ square: t.sel, verbose: true }).filter(function (m) { return m.to === sq; });
+    if (options.length) {
+      var pick = options.filter(function (m) { return m.promotion === "q"; })[0] || options[0];
+      t.sel = null; onMove(pick); return;
+    }
+  }
+  t.sel = piece && piece.color === c.turn() && c.moves({ square: sq }).length ? sq : null;
+  redraw();
+}
+function tapMarks(t, extra) {              // highlight for the chosen piece and dots on where it can go
+  var o = extra || {}; o.tints = o.tints || {}; o.live = true;
+  if (t.sel) { o.tints[t.sel] = TINT.pick; o.dots = t.chess.moves({ square: t.sel, verbose: true }).map(function (m) { return m.to; }); }
+  return o;
+}
+function bindBoard(handler) {
+  var svg = $("svg.board.live"); if (!svg) return;
+  svg.onclick = function (e) { var el = e.target.closest("[data-sq]"); if (el) handler(el.getAttribute("data-sq")); };
+}
+function evalBar(win, meWhite) {           // your winning chances as a bar beside the board (your side at the bottom)
+  return '<div class="evalbar' + (meWhite ? "" : " me-black") + '" aria-hidden="true"><i style="height:' + Math.max(2, Math.min(98, win)) + '%"></i></div>';
+}
+
+/* ---------- navigation ---------- */
 var view = $("#view"), tabs = $("#tabs");
-function setTab(tab) { state.tab = tab; state.game = null; render(); window.scrollTo(0, 0); }
+function fullScreen() { return !!state.game || !!(state.train && state.train.mode !== "home"); }
+function setTab(tab) { state.tab = tab; state.game = null; if (state.train) state.train.closed = true; state.train = null; render(); window.scrollTo(0, 0); }
 tabs.addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) setTab(b.dataset.tab); });
 function render() {
-  var inGame = !!state.game;
-  tabs.hidden = !state.user || inGame;
+  var full = fullScreen();
+  tabs.hidden = !state.user || full;
   Array.prototype.forEach.call(tabs.querySelectorAll("button"), function (b) { b.setAttribute("aria-current", b.dataset.tab === state.tab ? "true" : "false"); });
-  try { if (tg && tg.BackButton) { inGame ? tg.BackButton.show() : tg.BackButton.hide(); } } catch (e) {}
+  try { if (tg && tg.BackButton) { full ? tg.BackButton.show() : tg.BackButton.hide(); } } catch (e) {}
+  view.onclick = null;
   if (!state.user) return renderSetup();
-  if (inGame) return renderGame();
+  if (state.game) return renderGame();
+  if (state.tab === "train") return renderTrain();
   if (state.tab === "openings") return renderOpenings();
   if (state.tab === "stats") return renderStats();
+  if (state.tab === "scout") return renderScout();
   renderGames();
 }
-try { tg && tg.BackButton && tg.BackButton.onClick(function () { closeGame(); }); } catch (e) {}
+function goBack() {
+  if (state.game) return closeGame();
+  if (state.train && state.train.mode !== "home") { state.train.closed = true; state.train = null; render(); }
+}
+try { tg && tg.BackButton && tg.BackButton.onClick(goBack); } catch (e) {}
 
-/* setup */
+/* ---------- setup ---------- */
 function renderSetup(message) {
   view.innerHTML =
     '<h1>See where your games turn</h1>' +
@@ -2221,21 +2531,24 @@ function renderSetup(message) {
     '<button class="btn" id="go">Load games</button></div>' +
     '<div id="msg">' + (message ? '<div class="note err">' + esc(message) + '</div>' : '') + '</div>';
   var input = $("#name"), go = $("#go");
-  async function submit() {
-    var name = input.value.trim().replace(/^@/, "");
-    if (!/^[A-Za-z0-9_-]{3,30}$/.test(name)) { $("#msg").innerHTML = '<div class="note err">That doesn’t look like a Chess.com username.</div>'; return; }
-    go.disabled = true; go.textContent = "Loading…";
-    state.games = []; state.archives = { all: [], done: [] };
-    try {
-      await loadGames(name, false);
-      state.user = name; store.set("user", name); state.tab = "games"; render();
-    } catch (e) { renderSetup(e.message || "Something went wrong."); $("#name").value = name; }
-  }
-  go.onclick = submit;
-  input.onkeydown = function (e) { if (e.key === "Enter") submit(); };
+  go.onclick = function () { chooseUser(input.value); };
+  input.onkeydown = function (e) { if (e.key === "Enter") chooseUser(input.value); };
+}
+async function chooseUser(raw) {
+  var name = raw.trim().replace(/^@/, ""), go = $("#go");
+  if (!/^[A-Za-z0-9_-]{3,30}$/.test(name)) { $("#msg").innerHTML = '<div class="note err">That doesn’t look like a Chess.com username.</div>'; return; }
+  if (go) { go.disabled = true; go.textContent = "Loading…"; }
+  state.games = []; state.archives = { all: [], done: [] };
+  try {
+    await loadGames(name, false);
+    state.user = name; store.set("user", name); state.tab = "games";
+    cloud.pushSettings();
+    render();
+    cloud.syncReports().then(function (n) { if (n && !fullScreen()) render(); });
+  } catch (e) { renderSetup(e.message || "Something went wrong."); if ($("#name")) $("#name").value = name; }
 }
 
-/* games */
+/* ---------- games ---------- */
 function gameRow(g) {
   var sub = [g.family !== "Unknown" ? g.family : "", g.tc, g.end ? dateText(g.end) : ""].filter(Boolean).join(", ");
   return '<li><button data-id="' + esc(g.id) + '"><span class="res ' + g.result + '"></span>' +
@@ -2254,9 +2567,9 @@ function renderGames(message) {
       : '<p class="muted">No games found for ' + esc(state.user) + ' in the months loaded so far.</p>') +
     (hasOlder() && !state.filter ? '<button class="btn quiet wide" id="older">Load older games</button>' : '') +
     '<button class="btn quiet wide" id="paste">Analyse a pasted PGN</button>';
-  $("#refresh").onclick = async function () { this.textContent = "Loading…"; try { await loadGames(state.user, false); renderGames(); } catch (e) { renderGames(e.message); } };
+  $("#refresh").onclick = async function () { this.textContent = "Loading…"; try { await loadGames(state.user, false); await cloud.syncReports(); renderGames(); } catch (e) { renderGames(e.message); } };
   if ($("#clear")) $("#clear").onclick = function () { state.filter = null; renderGames(); };
-  if ($("#older")) $("#older").onclick = async function () { this.disabled = true; this.textContent = "Loading…"; try { await loadGames(state.user, true); renderGames(); } catch (e) { renderGames(e.message); } };
+  if ($("#older")) $("#older").onclick = async function () { this.disabled = true; this.textContent = "Loading…"; try { await loadGames(state.user, true); await cloud.syncReports(); renderGames(); } catch (e) { renderGames(e.message); } };
   $("#paste").onclick = renderPaste;
   var ul = $(".games");
   if (ul) ul.onclick = function (e) { var b = e.target.closest("button"); if (b) openGame(b.dataset.id); };
@@ -2273,26 +2586,30 @@ function renderPaste() {
     var tag = function (k) { return (raw.match(new RegExp('\\[' + k + ' "([^"]*)"\\]')) || [])[1] || ""; };
     var res = tag("Result"), color = b.dataset.c;
     var result = res === "1/2-1/2" ? "draw" : (res === "1-0" || res === "0-1") ? ((res === "1-0") === (color === "white") ? "win" : "loss") : "draw";
-    var g = { id: "pgn:" + Date.now(), end: Math.floor(Date.now() / 1000), color: color, code: "", result: result, local: 1,
-      opp: tag(color === "white" ? "Black" : "White") || "opponent", ur: 0, or: 0, tc: "pasted", opening: "Pasted game", family: "Unknown", pgn: movetext(raw) };
+    var g = { id: "pgn:" + Date.now(), end: nowSec(), color: color, code: "", result: result, local: 1,
+      opp: tag(color === "white" ? "Black" : "White") || "opponent", ur: 0, or: 0, tc: "pasted", tcs: tag("TimeControl"),
+      opening: "Pasted game", family: "Unknown", pgn: movetext(raw), clk: clockTimes(raw) };
     state.games.unshift(g); saveGames(); view.onclick = null; openGame(g.id);
   };
 }
 
-/* one game */
-function openGame(id) {
-  var g = state.games.filter(function (x) { return x.id === id; })[0]; if (!g) return;
+/* ---------- one game ---------- */
+function openGame(id, ply) {
+  var g = gameById(id); if (!g) return;
   var rp = replay(g.pgn);
   if (!rp) { renderGames("This game couldn’t be read."); return; }
+  if (state.train) { state.train.closed = true; state.train = null; }
   state.game = { meta: g, sans: rp.sans, fens: rp.fens, moves: rp.moves, report: store.get("rep:" + g.id, null), ply: 0, showBest: false, busy: false, error: "" };
-  if (state.game.report && state.game.report.moments.length) state.game.ply = state.game.report.moments[0].ply + 1;
+  var G = state.game;
+  if (ply !== undefined) G.ply = ply;
+  else if (G.report && G.report.moments.length) G.ply = G.report.moments[0].ply + 1;
   render(); window.scrollTo(0, 0);
-  if (!state.game.report) runAnalysis();
+  if (!G.report) runAnalysis();
 }
 function closeGame() { if (state.game) { state.game.closed = true; state.game = null; render(); } }
 async function runAnalysis() {
   var G = state.game; if (!G || G.busy) return;
-  G.busy = true; G.error = ""; renderGame();
+  G.busy = true; G.error = ""; G.report = null; renderGame();
   try {
     var rep = await analyseGame(G.meta, function (f) { var bar = $("#pbar"); if (bar && state.game === G) bar.style.width = Math.round(f * 100) + "%"; }, function () { return G.closed; });
     saveReport(G.meta, rep); G.report = rep;
@@ -2301,38 +2618,11 @@ async function runAnalysis() {
   G.busy = false;
   if (state.game === G) renderGame();
 }
-function sqXY(sq, flip) { var f = sq.charCodeAt(0) - 97, r = +sq[1] - 1; return flip ? [(7 - f) * 100, r * 100] : [f * 100, (7 - r) * 100]; }
-function boardSvg(fen, flip, marks) {
-  var s = '<svg class="board" viewBox="0 0 800 800" role="img" aria-label="Chess board">';
-  for (var r = 0; r < 8; r++) for (var f = 0; f < 8; f++) {
-    var sq = "abcdefgh"[f] + (r + 1), xy = sqXY(sq, flip), dark = (f + r) % 2 === 0;
-    s += '<rect x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="' + (dark ? "var(--walnut)" : "var(--maple)") + '"/>';
-    if (marks[sq]) s += '<rect x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="' + marks[sq] + '"/>';
-    var edge = flip ? [7, 7] : [0, 0];
-    if (f === edge[0]) s += '<text x="' + (xy[0] + 5) + '" y="' + (xy[1] + 20) + '" font-size="17" font-family="var(--ui)" fill="' + (dark ? "var(--maple)" : "var(--walnut)") + '">' + (r + 1) + '</text>';
-    if (r === edge[1]) s += '<text x="' + (xy[0] + 84) + '" y="' + (xy[1] + 94) + '" font-size="17" font-family="var(--ui)" fill="' + (dark ? "var(--maple)" : "var(--walnut)") + '">' + "abcdefgh"[f] + '</text>';
-  }
-  var rows = fen.split(" ")[0].split("/");
-  for (var rr = 0; rr < 8; rr++) {
-    var file = 0;
-    for (var k = 0; k < rows[rr].length; k++) {
-      var ch = rows[rr][k];
-      if (/\d/.test(ch)) { file += +ch; continue; }
-      var p = sqXY("abcdefgh"[file] + (8 - rr), flip), whitePiece = ch === ch.toUpperCase();
-      s += '<use href="#pc-' + ch.toLowerCase() + '" x="' + (p[0] + 6) + '" y="' + (p[1] + 5) + '" width="88" height="88" ' +
-        (whitePiece ? 'fill="#FBF7EE" stroke="#22312D" stroke-width="3.5" style="--cut:#22312D"' : 'fill="#22312D" stroke="#F2E9D6" stroke-width="2.5" style="--cut:#F2E9D6"') +
-        ' stroke-linejoin="round"/>';
-      file++;
-    }
-  }
-  if (marks.arrow) {
-    var a = sqXY(marks.arrow.from, flip), b = sqXY(marks.arrow.to, flip);
-    var x1 = a[0] + 50, y1 = a[1] + 50, x2 = b[0] + 50, y2 = b[1] + 50, ang = Math.atan2(y2 - y1, x2 - x1);
-    var tx = x2 - 30 * Math.cos(ang), ty = y2 - 30 * Math.sin(ang);
-    s += '<g fill="#1F9D5C" stroke="#1F9D5C" opacity=".92"><line x1="' + x1 + '" y1="' + y1 + '" x2="' + tx + '" y2="' + ty + '" stroke-width="15" stroke-linecap="round"/>' +
-      '<polygon stroke="none" points="' + x2 + ',' + y2 + ' ' + (tx - 24 * Math.sin(ang)) + ',' + (ty + 24 * Math.cos(ang)) + ' ' + (tx + 24 * Math.sin(ang)) + ',' + (ty - 24 * Math.cos(ang)) + '"/></g>';
-  }
-  return s + '</svg>';
+// Clock facts for the move with index i: time left afterwards and time spent on it.
+function clockAt(g, i) {
+  var tc = timeControl(g); if (!tc || g.clk[i] === undefined) return null;
+  var prev = i >= 2 ? g.clk[i - 2] : tc.base;
+  return { left: g.clk[i], spent: Math.max(0, Math.round((prev - g.clk[i] + tc.inc) * 10) / 10), before: prev, base: tc.base };
 }
 function graphSvg(rep, ply, n) {
   var W = 600, H = 100, pts = rep.wp.map(function (w, i) { return [i / n * W, H - w]; });
@@ -2358,28 +2648,30 @@ function renderGame() {
   var G = state.game, g = G.meta, rep = G.report, n = G.sans.length, flip = g.color === "black";
   var i = G.ply - 1;                                             // index of the move that led to this position
   var moment = rep && i >= 0 ? rep.moments.filter(function (m) { return m.ply === i; })[0] : null;
-  var marks = {}, fen = G.fens[G.ply];
+  var marks = { tints: {} }, fen = G.fens[G.ply];
   if (moment && G.showBest && moment.best) {
     fen = G.fens[i]; var bm = uciToMove(moment.best);
-    marks[bm.from] = "rgba(31,157,92,.35)"; marks[bm.to] = "rgba(31,157,92,.35)"; marks.arrow = bm;
+    marks.tints[bm.from] = TINT.good; marks.tints[bm.to] = TINT.good; marks.arrow = bm;
   } else if (i >= 0) {
-    var tint = moment ? "rgba(200,64,44,.55)" : "rgba(214,190,60,.5)";
-    marks[G.moves[i].from] = tint; marks[G.moves[i].to] = tint;
+    marks.tints[G.moves[i].from] = marks.tints[G.moves[i].to] = moment ? TINT.bad : TINT.last;
   }
   var mine = i >= 0 && ((G.fens[i].split(" ")[1] === "w") === (g.color === "white"));
   var kind = rep && i >= 0 ? kindOf(rep, i) : "";
+  var clk = i >= 0 ? clockAt(g, i) : null;
+  var clockHtml = clk ? '<span class="clock">' + clockText(clk.left) + ' left, ' + (clk.spent < 10 ? clk.spent.toFixed(1) : Math.round(clk.spent)) + ' s on this move</span>' : '';
   var cap;
-  if (i < 0) cap = '<div class="mv">Starting position</div><div class="why muted">Step through the game with the arrows, or drag across the graph.</div>';
+  if (i < 0) cap = '<div class="mv">Starting position</div><div class="why muted">Step through the game with the arrows, swipe the board, or drag across the graph.</div>';
   else {
     cap = '<div class="mv">' + esc(moveNo(G.fens[i]) + " " + G.sans[i]) + (kind ? KIND_SIGN[kind] + '<span class="tag ' + kind + '">' + KIND_WORD[kind] + '</span>' : '') + '</div>';
     if (moment) {
-      cap += '<div class="why">' + (moment.missedMate ? 'You missed mate in ' + moment.missedMate + '. ' : '') +
-        'Better was <b>' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>. Your position went from <span class="num">' + moment.ev0 + '</span> to <span class="num">' + moment.ev1 + '</span>' +
-        (moment.punish ? ', because of <b>' + esc(moveNo(G.fens[i + 1]) + " " + moment.punish) + '</b>' : '') + '. ' +
+      cap += (moment.why ? '<div class="why-text">' + esc(moment.why) + '</div>' : '') +
+        '<div class="why">Better was <b>' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>. Your position went from <span class="num">' + moment.ev0 + '</span> to <span class="num">' + moment.ev1 + '</span>' +
+        (moment.punish ? ' after <b>' + esc(moveNo(G.fens[i + 1]) + " " + moment.punish) + '</b>' : '') + '. ' +
         '<button class="link" id="toggle">' + (G.showBest ? 'Show what I played' : 'Show the better move') + '</button></div>';
     } else if (rep) {
       cap += '<div class="why muted">' + (mine ? 'Your move' : esc(g.opp) + '’s move') + (kind === "inaccuracy" ? ', slightly inaccurate.' : '.') + ' You have a <span class="num">' + rep.wp[G.ply] + '%</span> chance to win here.</div>';
     }
+    if (clockHtml) cap += '<div style="margin-top:4px">' + clockHtml + '</div>';
   }
   var moveStrip = G.sans.map(function (san, k) {
     var kk = rep ? kindOf(rep, k) : "", white = G.fens[k].split(" ")[1] === "w";
@@ -2387,10 +2679,10 @@ function renderGame() {
       '<button data-ply="' + (k + 1) + '" class="' + kk + (k === i ? ' cur' : '') + '">' + esc(san) + (kk ? KIND_SIGN[kk] : '') + '</button>';
   }).join("");
   var who = (g.color === "white" ? "White" : "Black") + ' vs ' + esc(g.opp);
-  var html = '<div class="g-head"><div><button class="back" id="back">‹ Games</button><div class="who">' + who + '</div>' +
+  var html = '<div class="g-head"><div><button class="back" id="back">‹ Back</button><div class="who">' + who + '</div>' +
     '<div class="small muted">' + esc(g.opening) + (g.end && !g.local ? ', ' + dateText(g.end) : '') + '</div></div>' +
     '<span class="badge ' + g.result + '">' + { win: "Won", draw: "Draw", loss: "Lost" }[g.result] + '</span></div>' +
-    '<div class="board-wrap">' + boardSvg(fen, flip, marks) + '</div>' +
+    '<div class="board-wrap" id="bw">' + (rep ? evalBar(rep.wp[G.showBest && moment ? i : G.ply], g.color === "white") : '') + boardSvg(fen, flip, marks) + '</div>' +
     '<div class="caption">' + cap + '</div>';
   if (rep) html += '<div class="graph" id="graph">' + graphSvg(rep, G.ply, n) + '</div>' + phaseBands(rep);
   else if (G.busy) html += '<p class="muted small">Checking every move with Stockfish…</p><div class="progress"><i id="pbar"></i></div>';
@@ -2404,65 +2696,414 @@ function renderGame() {
       '<p class="small muted">' + plural(rep.blunder, "blunder") + ', ' + plural(rep.mistake, "mistake") + ' and ' + (rep.inaccuracy === 1 ? "1 inaccuracy" : rep.inaccuracy + " inaccuracies") + ' from you.</p>';
     html += '<h2>Where it turned</h2>';
     html += rep.moments.length ? '<ul class="moments">' + rep.moments.map(function (m) {
+      var c = clockAt(g, m.ply);
       return '<li><button data-ply="' + (m.ply + 1) + '"><div class="mm">' + esc(moveNo(G.fens[m.ply]) + " " + G.sans[m.ply]) + KIND_SIGN[m.kind] +
         '<span style="color:var(--' + (m.kind === "blunder" ? "bad" : "warn") + ')">' + KIND_WORD[m.kind] + ', ' + PHASE_NAMES[rep.phases[m.ply]].toLowerCase() + '</span></div>' +
-        '<div class="small muted">Better: ' + esc(m.line || m.bestSan) + '</div></button></li>';
+        '<div class="small">' + esc(m.why || "") + '</div>' +
+        '<div class="small muted">Better: ' + esc(m.line || m.bestSan) + (c ? ' (you had ' + clockText(c.before) + ' on the clock)' : '') + '</div></button></li>';
     }).join("") + '</ul>' : '<p class="muted">No blunders or mistakes from you in this game.</p>';
+    html += '<button class="btn quiet wide" id="again">Analyse this game again</button>';
   }
   view.innerHTML = html;
-  var cur = $("#moves .cur"); if (cur) cur.scrollIntoView({ block: "nearest", inline: "center" });
+  var cur = $("#moves .cur"), strip = $("#moves");               // keep the current move in view without scrolling the page
+  if (cur) strip.scrollLeft = cur.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + cur.clientWidth / 2;
   $("#back").onclick = closeGame;
   if ($("#retry")) $("#retry").onclick = runAnalysis;
+  if ($("#again")) $("#again").onclick = function () { window.scrollTo(0, 0); runAnalysis(); };
   if ($("#toggle")) $("#toggle").onclick = function () { G.showBest = !G.showBest; renderGame(); };
-  function go(ply) { ply = Math.max(0, Math.min(n, ply)); if (ply !== G.ply || G.showBest) { G.ply = ply; G.showBest = false; renderGame(); } }
-  $(".nav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; go(d === "start" ? 0 : d === "end" ? n : G.ply + (d === "next" ? 1 : -1)); };
-  $("#moves").onclick = function (e) { var b = e.target.closest("button"); if (b) go(+b.dataset.ply); };
-  var mo = $(".moments"); if (mo) mo.onclick = function (e) { var b = e.target.closest("button"); if (b) { go(+b.dataset.ply); window.scrollTo({ top: 0, behavior: "smooth" }); } };
+  $(".nav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; gameGo(d === "start" ? 0 : d === "end" ? n : G.ply + (d === "next" ? 1 : -1)); };
+  $("#moves").onclick = function (e) { var b = e.target.closest("button"); if (b) gameGo(+b.dataset.ply); };
+  var mo = $(".moments"); if (mo) mo.onclick = function (e) { var b = e.target.closest("button"); if (b) { gameGo(+b.dataset.ply); window.scrollTo({ top: 0, behavior: "smooth" }); } };
   var graph = $("#graph");
-  if (graph) {
-    var scrub = function (e) { var r = graph.getBoundingClientRect(); go(Math.round((e.clientX - r.left) / r.width * n)); };
-    graph.onpointerdown = function (e) { state.scrub = true; scrub(e); };
-  }
+  if (graph) graph.onpointerdown = function (e) { state.scrub = true; scrubTo(e.clientX); };
+  $("#bw").onpointerdown = function (e) { state.swipe = { x: e.clientX, y: e.clientY }; };
 }
-document.addEventListener("pointermove", function (e) {
-  if (!state.scrub || !state.game) return; var graph = $("#graph"); if (!graph) return;
-  var r = graph.getBoundingClientRect(), n = state.game.sans.length, ply = Math.max(0, Math.min(n, Math.round((e.clientX - r.left) / r.width * n)));
-  if (ply !== state.game.ply) { state.game.ply = ply; state.game.showBest = false; renderGame(); }
+// Move to another position in the open game; single steps slide the piece.
+function gameGo(ply) {
+  var G = state.game; if (!G) return;
+  ply = Math.max(0, Math.min(G.sans.length, ply));
+  if (ply === G.ply && !G.showBest) return;
+  var from = G.showBest ? -9 : G.ply, flip = G.meta.color === "black";
+  G.ply = ply; G.showBest = false; renderGame();
+  if (ply === from + 1) slidePiece(G.moves[ply - 1].from, G.moves[ply - 1].to, flip);
+  else if (ply === from - 1) slidePiece(G.moves[ply].to, G.moves[ply].from, flip);
+}
+function scrubTo(x) {
+  var graph = $("#graph"), G = state.game; if (!graph || !G) return;
+  var r = graph.getBoundingClientRect(), ply = Math.max(0, Math.min(G.sans.length, Math.round((x - r.left) / r.width * G.sans.length)));
+  if (ply !== G.ply || G.showBest) { G.ply = ply; G.showBest = false; renderGame(); }
+}
+document.addEventListener("pointermove", function (e) { if (state.scrub && state.game) scrubTo(e.clientX); });
+document.addEventListener("pointerup", function (e) {
+  state.scrub = false;
+  var s = state.swipe; state.swipe = null;
+  if (s && state.game) {                   // a sideways swipe on the board steps through the game
+    var dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (Math.abs(dx) > 45 && Math.abs(dx) > Math.abs(dy) * 1.5) gameGo(state.game.ply + (dx < 0 ? 1 : -1));
+  }
 });
-document.addEventListener("pointerup", function () { state.scrub = false; });
-document.addEventListener("pointercancel", function () { state.scrub = false; });
+document.addEventListener("pointercancel", function () { state.scrub = false; state.swipe = null; });
 document.addEventListener("keydown", function (e) {
   if (!state.game || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-  var b = e.key === "ArrowLeft" ? "prev" : e.key === "ArrowRight" ? "next" : ""; if (b) { e.preventDefault(); $('.nav [data-go="' + b + '"]').click(); }
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); gameGo(state.game.ply + (e.key === "ArrowRight" ? 1 : -1)); }
 });
 
-/* openings */
+/* ---------- train: home ---------- */
+function puzzleId(g, ply) { return cloud.key(g.id).slice(2) + "#" + ply; }
+function allPuzzles() {
+  var out = [];
+  analysedGames().forEach(function (x) {
+    x.rep.moments.forEach(function (m) { if (m.best) out.push({ id: puzzleId(x.g, m.ply), g: x.g, m: m, base: x.rep.wp[m.ply] }); });
+  });
+  return out;
+}
+function puzzleQueue() {
+  var now = nowSec(), due = [], fresh = [], learned = 0;
+  allPuzzles().forEach(function (p) {
+    var pr = state.progress[p.id];
+    if (!pr) fresh.push(p); else { if (pr[1] <= now) due.push(p); if (pr[0] >= 3) learned++; }
+  });
+  due.sort(function (a, b) { return state.progress[a.id][1] - state.progress[b.id][1]; });
+  fresh.sort(function (a, b) { return (a.m.kind === b.m.kind ? 0 : a.m.kind === "blunder" ? -1 : 1) || b.g.end - a.g.end; });
+  return { due: due, fresh: fresh, learned: learned };
+}
+var pushTimer = null;
+function saveProgress() {
+  store.set("train", state.progress);
+  clearTimeout(pushTimer); pushTimer = setTimeout(function () { cloud.pushProgress(); }, 2500);
+}
+var drillPick = { color: "white", family: "" };
+function renderTrain() {
+  if (state.train && state.train.mode === "puzzle") return renderPuzzle();
+  if (state.train && state.train.mode === "drill") return renderDrill();
+  var q = puzzleQueue(), ready = q.due.length + q.fresh.length;
+  var fams = {};
+  state.games.forEach(function (g) { if (!g.local && g.color === drillPick.color && g.family !== "Unknown") fams[g.family] = (fams[g.family] || 0) + 1; });
+  var top = Object.keys(fams).sort(function (a, b) { return fams[b] - fams[a]; }).slice(0, 6);
+  if (drillPick.family && top.indexOf(drillPick.family) < 0) drillPick.family = "";
+  var mine = state.games.filter(function (g) { return !g.local && g.color === drillPick.color; }).length;
+  view.innerHTML = '<h1>Train</h1>' +
+    '<div class="card"><h2>Your blunders</h2>' +
+    (ready ? '<p>Each blunder from your analysed games becomes a position to solve: find the move you should have played.</p>' +
+      '<p class="muted small">' + q.due.length + ' to repeat now, ' + q.fresh.length + ' new, ' + q.learned + ' learned.</p><button class="btn wide" id="pstart">Practise ' + plural(Math.min(PUZZLES_PER_SESSION, ready), "position") + '</button>'
+      : (q.learned || Object.keys(state.progress).length ? '<p class="muted">Nothing to repeat right now. Solved positions come back after a few days, and new ones appear when you analyse more games.</p>'
+        : '<p class="muted">Analyse a few games first (open one from Games, or use the button on the Stats tab). Your blunders will appear here as positions to solve.</p>')) +
+    '</div>' +
+    '<div class="card"><h2>Your openings</h2><p>Play your openings against the moves your opponents really chose. Stockfish checks every move you make.</p>' +
+    '<div class="seg" id="dcolor"><button data-c="white" aria-pressed="' + (drillPick.color === "white") + '">As White</button><button data-c="black" aria-pressed="' + (drillPick.color === "black") + '">As Black</button></div>' +
+    '<div class="pill-list" id="dfam"><button data-f="" aria-pressed="' + (!drillPick.family) + '">Any opening</button>' +
+    top.map(function (f) { return '<button data-f="' + esc(f) + '" aria-pressed="' + (drillPick.family === f) + '">' + esc(f) + ' <span class="muted num">' + fams[f] + '</span></button>'; }).join("") + '</div>' +
+    (mine ? '' : '<p class="muted small">You have no games as ' + drillPick.color + ' loaded yet, so the engine will choose your opponent’s moves.</p>') +
+    '<button class="btn wide" id="dstart">Practise this opening</button></div>';
+  if ($("#pstart")) $("#pstart").onclick = startPuzzles;
+  $("#dcolor").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.color = b.dataset.c; drillPick.family = ""; renderTrain(); } };
+  $("#dfam").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.family = b.dataset.f; renderTrain(); } };
+  $("#dstart").onclick = function () { startDrill(drillPick.color, drillPick.family); };
+}
+
+/* ---------- train: your blunders ---------- */
+function startPuzzles() {
+  var q = puzzleQueue(), queue = q.due.concat(q.fresh).slice(0, PUZZLES_PER_SESSION);
+  if (!queue.length) return renderTrain();
+  state.train = { mode: "puzzle", queue: queue, idx: 0, firstTry: 0 };
+  getEngine().catch(function () {});       // warm up the engine for checking other good moves
+  loadPuzzle(); render(); window.scrollTo(0, 0);
+}
+function loadPuzzle() {
+  var T = state.train, p = T.queue[T.idx], rp = replay(p.g.pgn);
+  T.fen = rp.fens[p.m.ply]; T.playedSan = rp.sans[p.m.ply];
+  T.playedUci = rp.moves[p.m.ply].from + rp.moves[p.m.ply].to + (rp.moves[p.m.ply].promotion || "");
+  T.t = { chess: new Chess(T.fen), sel: null };
+  T.status = "ask"; T.tries = 0; T.note = ""; T.exact = false; T.last = null;
+}
+function gradePuzzle(first) {
+  var T = state.train, id = T.queue[T.idx].id, pr = state.progress[id] || [0, 0];
+  if (first) { var box = Math.min(TRAIN_DAYS.length, pr[0] + 1); state.progress[id] = [box, nowSec() + TRAIN_DAYS[box - 1] * 86400]; T.firstTry++; }
+  else state.progress[id] = [0, nowSec() + 600];
+  saveProgress();
+}
+function renderPuzzle() {
+  var T = state.train;
+  if (T.status === "done") {
+    var left = puzzleQueue(); left = left.due.length + left.fresh.length;
+    view.innerHTML = '<h1>Session finished</h1><p>You found the better move first time in <b class="num">' + T.firstTry + ' of ' + T.queue.length + '</b> positions.</p>' +
+      '<p class="muted">The ones you missed come back in a few minutes; the ones you solved return after ' + plural(TRAIN_DAYS[0], "day") + ', then at longer gaps.</p>' +
+      (left ? '<button class="btn wide" id="more">Practise ' + plural(Math.min(PUZZLES_PER_SESSION, left), "more position") + '</button>' : '') +
+      '<button class="btn quiet wide" id="home">Back to Train</button>';
+    if ($("#more")) $("#more").onclick = startPuzzles;
+    $("#home").onclick = goBack;
+    return;
+  }
+  var p = T.queue[T.idx], m = p.m, flip = p.g.color === "black", toMove = T.fen.split(" ")[1] === "w" ? "White" : "Black";
+  var no = moveNo(T.fen), o, fb;
+  if (T.status === "ask" || T.status === "checking") {
+    o = T.status === "ask" ? tapMarks(T.t) : { tints: {} };
+    if (T.last) o.tints[T.last.from] = o.tints[T.last.to] = TINT.last;
+    fb = T.status === "checking" ? '<div class="verdict">Checking your move…</div>'
+      : (T.note ? '<div class="verdict bad">' + esc(T.note) + '</div>' : '<div class="verdict">' + toMove + ' to move</div>') +
+        '<p class="muted small" style="margin-top:6px">Tap a piece, then the square it should go to.</p>' +
+        '<div class="btn-row"><button class="btn quiet" id="show">Show the answer</button></div>';
+  } else {
+    var best = uciToMove(m.best);
+    if (T.status === "shown") { o = { tints: {}, arrow: best }; o.tints[best.from] = o.tints[best.to] = TINT.good; }
+    else { o = { tints: {} }; o.tints[T.last.from] = o.tints[T.last.to] = TINT.good; }
+    fb = '<div class="verdict ' + (T.status === "shown" ? "meh" : "good") + '">' +
+      (T.status === "shown" ? 'The better move was ' + esc(no + " " + m.bestSan) : T.exact ? 'Correct' : 'That works too') + '</div>' +
+      (T.status === "right" && !T.exact ? '<div class="small muted">The engine’s first choice was ' + esc(no + " " + m.bestSan) + '.</div>' : '') +
+      (m.why ? '<div class="why-text"><span class="muted">In the game you played ' + esc(T.playedSan) + '.</span> ' + esc(m.why) + '</div>' : '') +
+      (m.line ? '<div class="small muted" style="margin-top:4px">Engine line: ' + esc(m.line) + '</div>' : '') +
+      '<div class="btn-row"><button class="btn" id="next">' + (T.idx + 1 < T.queue.length ? 'Next position' : 'Finish') + '</button><button class="btn quiet" id="open">Open the game</button></div>';
+  }
+  var board = T.status === "shown" ? T.fen : T.t.chess.fen();
+  view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Train</button><div class="who">Position ' + (T.idx + 1) + ' of ' + T.queue.length + '</div>' +
+    '<div class="small muted">You played <b class="num">' + esc(no + " " + T.playedSan) + '</b> here against ' + esc(p.g.opp) + '. It was a ' + m.kind + '. Find a better move.</div></div></div>' +
+    '<div class="board-wrap">' + boardSvg(board, flip, o) + '</div><div class="feedback">' + fb + '</div>';
+  $("#back").onclick = goBack;
+  if ($("#show")) $("#show").onclick = function () { T.status = "shown"; gradePuzzle(false); renderPuzzle(); };
+  if ($("#next")) $("#next").onclick = function () { T.idx++; if (T.idx >= T.queue.length) T.status = "done"; else loadPuzzle(); renderPuzzle(); window.scrollTo(0, 0); };
+  if ($("#open")) $("#open").onclick = function () { openGame(p.g.id, m.ply + 1); };
+  if (T.status === "ask") bindBoard(function (sq) { boardTap(T.t, sq, puzzleMove, renderPuzzle); });
+}
+async function puzzleMove(move) {
+  var T = state.train, p = T.queue[T.idx], flip = p.g.color === "black";
+  var uci = move.from + move.to + (move.promotion || ""), same = function (a, b) { return a.slice(0, 4) === b.slice(0, 4) && (a[4] || "q") === (b[4] || "q"); };
+  T.t.chess.move(move); T.last = move; T.status = "checking"; T.note = "";
+  renderPuzzle(); slidePiece(move.from, move.to, flip);
+  var right = false, exact = same(uci, p.m.best), note = "Not that one. Try again.";
+  if (exact || T.t.chess.in_checkmate()) right = true;
+  else if (same(uci, T.playedUci)) note = "That’s the move you played in the game. Try another.";
+  else {
+    try {       // another move can be just as good: ask the engine
+      var eng = await getEngine(), r = await eng.analyse(T.t.chess.fen(), 400);
+      if (state.train !== T || T.queue[T.idx] !== p) return;
+      right = p.base - (100 - winPct(r)) <= 6;
+    } catch (e) { note = "Not the engine’s first choice. Try again."; }
+  }
+  if (state.train !== T) return;
+  if (right) { T.status = "right"; T.exact = exact; gradePuzzle(T.tries === 0); }
+  else {
+    await sleep(350);
+    if (state.train !== T || T.queue[T.idx] !== p) return;
+    T.tries++; T.note = note; T.status = "ask"; T.last = null; T.t = { chess: new Chess(T.fen), sel: null };
+  }
+  renderPuzzle();
+}
+
+/* ---------- train: your openings ---------- */
+var seqCache = {};
+function gameSeq(g) { return seqCache[g.id] || (seqCache[g.id] = sanList(g.pgn, DRILL_MOVES * 2)); }
+function drillMatches(D) {                 // your games that followed the moves played so far
+  return D.games.filter(function (g) { var s = gameSeq(g); for (var i = 0; i < D.seq.length; i++) if (s[i] !== D.seq[i]) return false; return true; });
+}
+function nextCounts(D) {                   // what was played next in those games: {san: {n, win}}
+  var out = {};
+  drillMatches(D).forEach(function (g) { var san = gameSeq(g)[D.seq.length]; if (!san) return; var o = out[san] || (out[san] = { n: 0, win: 0 }); o.n++; if (g.result === "win") o.win++; });
+  return out;
+}
+function startDrill(color, family) {
+  var games = state.games.filter(function (g) { return !g.local && g.color === color && (!family || g.family === family); });
+  state.train = { mode: "drill", color: color, family: family, games: games, seq: [], log: [], status: "opp", last: null, fb: null, hint: "",
+    name: family || "", t: { chess: new Chess(), sel: null } };
+  render(); window.scrollTo(0, 0);
+  if (color === "white") drillYourTurn(); else drillOpponent();
+}
+function drillName(D) {
+  var names = {}; drillMatches(D).forEach(function (g) { names[g.opening] = (names[g.opening] || 0) + 1; });
+  var best = Object.keys(names).sort(function (a, b) { return names[b] - names[a]; })[0];
+  if (best && best !== "Unknown") D.name = best;
+}
+async function drillOpponent() {
+  var D = state.train, c = D.t.chess;
+  if (c.game_over() || D.seq.length >= DRILL_MOVES * 2) return drillFinish();
+  D.status = "opp"; renderDrill();
+  var counts = nextCounts(D), sans = Object.keys(counts), move = null;
+  if (sans.length) {                       // pick like your real opponents did, more common moves more often
+    var total = sans.reduce(function (a, s) { return a + counts[s].n; }, 0), roll = Math.random() * total;
+    for (var i = 0; i < sans.length; i++) { roll -= counts[sans[i]].n; if (roll <= 0) { move = c.move(sans[i], { sloppy: true }); break; } }
+    D.fromGames = !!move;
+  }
+  if (!move) {                             // you have left your own games: the engine answers
+    D.fromGames = false;
+    try {
+      var uci = D.hint;
+      if (!uci) { var eng = await getEngine(); uci = (await eng.analyse(c.fen(), 300)).pv[0]; }
+      if (state.train !== D) return;
+      move = c.move(uciToMove(uci));
+    } catch (e) {}
+    if (!move) return drillFinish();
+  }
+  await sleep(250);
+  if (state.train !== D) return;
+  D.seq.push(move.san); D.last = move; D.hint = ""; drillName(D);
+  if (c.game_over() || D.seq.length >= DRILL_MOVES * 2) { renderDrill(); slidePiece(move.from, move.to, D.color === "black"); await sleep(500); if (state.train === D) drillFinish(); return; }
+  drillYourTurn(true);
+}
+function drillYourTurn(slide) {
+  var D = state.train, fen = D.t.chess.fen();
+  D.status = "you"; D.fb = null; D.t.sel = null;
+  D.own = nextCounts(D);                   // what you played here in your own games
+  D.pre = getEngine().then(function (e) { return e.analyse(fen, 400); }).catch(function () { return null; });
+  renderDrill();
+  if (slide && D.last) slidePiece(D.last.from, D.last.to, D.color === "black");
+}
+async function drillMove(move) {
+  var D = state.train, c = D.t.chess, before = c.fen(), no = moveNo(before);
+  var m = c.move(move); if (!m) return;
+  var uci = m.from + m.to + (m.promotion || "");
+  D.seq.push(m.san); D.last = m; D.status = "checking"; renderDrill(); slidePiece(m.from, m.to, D.color === "black");
+  var base = await D.pre, fb = { san: m.san, no: no, verdict: "unknown", bestSan: "", base: base };
+  if (state.train !== D) return;
+  if (base && base.pv[0]) {
+    fb.bestSan = sanOf(before, base.pv[0]);
+    if (base.pv[0].slice(0, 4) === uci.slice(0, 4)) { fb.verdict = "best"; D.hint = base.pv[1] || ""; }
+    else if (c.in_checkmate()) fb.verdict = "best";
+    else {
+      try {
+        var eng = await getEngine(), after = await eng.analyse(c.fen(), 400);
+        if (state.train !== D) return;
+        var drop = Math.max(0, winPct(base) - (100 - winPct(after)));
+        fb.verdict = drop < 4 ? "good" : drop < 10 ? "inaccuracy" : "mistake"; D.hint = after.pv[0] || "";
+      } catch (e) {}
+    }
+  }
+  D.fb = fb; D.log.push({ no: no, san: m.san, verdict: fb.verdict, bestSan: fb.bestSan });
+  D.status = "feedback"; drillName(D); renderDrill();
+}
+function drillFinish() { var D = state.train; D.status = "done"; renderDrill(); }
+var VERDICT = {
+  best: ["good", "Best move"], good: ["good", "Good move"], inaccuracy: ["meh", "Slightly inaccurate"], mistake: ["bad", "Mistake"], unknown: ["", "Move played"]
+};
+function renderDrill() {
+  var D = state.train, flip = D.color === "black", c = D.t.chess, fb = "", o = { tints: {} };
+  if (D.last) o.tints[D.last.from] = o.tints[D.last.to] = TINT.last;
+  if (D.status === "you") {
+    o = tapMarks(D.t, o);
+    var own = Object.keys(D.own).sort(function (a, b) { return D.own[b].n - D.own[a].n; }).slice(0, 3);
+    fb = '<div class="verdict">Your move</div><p class="muted small" style="margin-top:6px">' +
+      (D.last ? (D.fromGames ? 'Your opponents played ' : 'The engine played ') + '<b class="num">' + esc(D.last.san) + '</b>. ' : '') + 'Tap a piece, then the square it should go to.</p>' +
+      (own.length ? '<p class="muted small">You have been here in ' + plural(own.reduce(function (a, s) { return a + D.own[s].n; }, 0), "game") + '.</p>' : '');
+  } else if (D.status === "opp") fb = '<div class="verdict">Your opponent is moving…</div>';
+  else if (D.status === "checking") fb = '<div class="verdict">Checking your move…</div>';
+  else if (D.status === "feedback") {
+    var f = D.fb, v = VERDICT[f.verdict];
+    o.tints[D.last.from] = o.tints[D.last.to] = f.verdict === "mistake" ? TINT.bad : f.verdict === "inaccuracy" ? TINT.last : TINT.good;
+    var ownList = Object.keys(D.own).sort(function (a, b) { return D.own[b].n - D.own[a].n; }).slice(0, 3)
+      .map(function (s) { return s + " " + D.own[s].n + "× (" + pct(D.own[s].win, D.own[s].n) + " won)"; });
+    fb = '<div class="verdict ' + v[0] + '">' + esc(f.no + " " + f.san) + ': ' + v[1].toLowerCase() + '</div>' +
+      (f.verdict === "good" ? '<div class="small muted">The engine’s first choice was ' + esc(f.bestSan) + ', about as strong.</div>' : '') +
+      (f.verdict === "inaccuracy" || f.verdict === "mistake" ? '<div class="why-text">' + esc(f.no + " " + f.bestSan) + ' was better.</div>' : '') +
+      (f.verdict === "unknown" ? '<div class="small muted">The engine isn’t available, so this move wasn’t checked.</div>' : '') +
+      (ownList.length ? '<div class="small muted" style="margin-top:4px">In your games here: ' + esc(ownList.join(", ")) + '</div>' : '<div class="small muted" style="margin-top:4px">This position is new: it isn’t in your loaded games.</div>') +
+      '<div class="btn-row"><button class="btn" id="cont">Continue</button>' +
+      (f.verdict === "inaccuracy" || f.verdict === "mistake" ? '<button class="btn quiet" id="undo">Take it back</button>' : '') + '</div>';
+  } else {
+    var count = function (k) { return D.log.filter(function (l) { return l.verdict === k; }).length; };
+    fb = '<div class="verdict">Line finished</div><p style="margin-top:6px">' + plural(D.log.length, "move") + ' from you: ' + (count("best") + count("good")) + ' good, ' +
+      count("inaccuracy") + ' inaccurate, ' + plural(count("mistake"), "mistake") + '.</p>' +
+      '<div class="btn-row"><button class="btn" id="again">Practise another line</button><button class="btn quiet" id="home">Back to Train</button></div>' +
+      '<ul class="log">' + D.log.map(function (l) {
+        return '<li><span><b>' + esc(l.no + " " + l.san) + '</b></span><span class="' + (l.verdict === "mistake" ? "" : "muted") + '" style="' + (l.verdict === "mistake" ? "color:var(--bad)" : l.verdict === "inaccuracy" ? "color:var(--warn)" : "") + '">' +
+          VERDICT[l.verdict][1] + (l.verdict === "inaccuracy" || l.verdict === "mistake" ? ', better ' + esc(l.bestSan) : '') + '</span></li>';
+      }).join("") + '</ul>';
+  }
+  view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Train</button><div class="who">' + esc(D.name || "Opening practice") + '</div>' +
+    '<div class="small muted">You are ' + (D.color === "white" ? "White" : "Black") + '. Move ' + c.fen().split(" ")[5] + ' of ' + DRILL_MOVES + '.</div></div></div>' +
+    '<div class="board-wrap">' + boardSvg(c.fen(), flip, o) + '</div><div class="feedback">' + fb + '</div>';
+  $("#back").onclick = goBack;
+  if ($("#cont")) $("#cont").onclick = function () { drillOpponent(); };
+  if ($("#undo")) $("#undo").onclick = function () {
+    var base = D.fb.base; c.undo(); D.seq.pop(); D.log.pop(); D.hint = "";
+    var hist = c.history({ verbose: true }); D.last = hist.length ? hist[hist.length - 1] : null;
+    D.status = "you"; D.fb = null; D.pre = Promise.resolve(base); renderDrill();
+  };
+  if ($("#again")) $("#again").onclick = function () { startDrill(D.color, D.family); };
+  if ($("#home")) $("#home").onclick = goBack;
+  if (D.status === "you") bindBoard(function (sq) { boardTap(D.t, sq, drillMove, renderDrill); });
+}
+
+/* ---------- openings ---------- */
 function wdlBar(w, d, l) { var n = w + d + l || 1; return '<div class="wdl"><i class="w" style="width:' + w / n * 100 + '%"></i><i class="d" style="width:' + d / n * 100 + '%"></i><i class="l" style="width:' + l / n * 100 + '%"></i></div>'; }
-function renderOpenings() {
-  var color = state.openColor, groups = {};
-  state.games.forEach(function (g) {
+function byFamily(games, color) {
+  var groups = {};
+  games.forEach(function (g) {
     if (g.local || g.color !== color) return;
     var o = groups[g.family] || (groups[g.family] = { family: g.family, n: 0, win: 0, draw: 0, loss: 0 }); o.n++; o[g.result]++;
   });
-  var rows = Object.keys(groups).map(function (k) { return groups[k]; }).sort(function (a, b) { return b.n - a.n; });
-  var solid = rows.filter(function (r) { return r.n >= 5; }), score = function (r) { return (r.win + r.draw / 2) / r.n; }, verdict = "";
+  return Object.keys(groups).map(function (k) { return groups[k]; }).sort(function (a, b) { return b.n - a.n; });
+}
+function familyScore(r) { return (r.win + r.draw / 2) / r.n; }
+function familyRow(r, tappable) {
+  var inner = '<div class="row-top"><span class="name">' + esc(r.family) + '</span><span class="val">' + pct(r.win, r.n) + '</span></div>' +
+    wdlBar(r.win, r.draw, r.loss) + '<div class="small muted">' + plural(r.n, "game") + ': ' + r.win + ' won, ' + r.draw + ' drawn, ' + r.loss + ' lost</div>';
+  return tappable ? '<li><button class="row" data-f="' + esc(r.family) + '">' + inner + '</button></li>' : '<li class="row">' + inner + '</li>';
+}
+function renderOpenings() {
+  var color = state.openColor, rows = byFamily(state.games, color);
+  var solid = rows.filter(function (r) { return r.n >= 5; }), verdict = "";
   if (solid.length >= 2) {
-    var best = solid.slice().sort(function (a, b) { return score(b) - score(a); })[0], worst = solid.slice().sort(function (a, b) { return score(a) - score(b); })[0];
+    var best = solid.slice().sort(function (a, b) { return familyScore(b) - familyScore(a); })[0], worst = solid.slice().sort(function (a, b) { return familyScore(a) - familyScore(b); })[0];
     if (best !== worst) verdict = '<p>You score best with the <b>' + esc(best.family) + '</b> (' + pct(best.win, best.n) + ' wins) and worst with the <b>' + esc(worst.family) + '</b> (' + pct(worst.win, worst.n) + ').</p>';
   }
   view.innerHTML = '<h1>Your openings</h1>' +
     '<div class="seg"><button data-c="white" aria-pressed="' + (color === "white") + '">As White</button><button data-c="black" aria-pressed="' + (color === "black") + '">As Black</button></div>' + verdict +
-    (rows.length ? '<ul class="rows">' + rows.slice(0, 25).map(function (r) {
-      return '<li><button class="row" data-f="' + esc(r.family) + '"><div class="row-top"><span class="name">' + esc(r.family) + '</span><span class="val">' + pct(r.win, r.n) + '</span></div>' +
-        wdlBar(r.win, r.draw, r.loss) + '<div class="small muted">' + plural(r.n, "game") + ': ' + r.win + ' won, ' + r.draw + ' drawn, ' + r.loss + ' lost</div></button></li>';
-    }).join("") + '</ul><p class="small muted" style="margin-top:10px">Tap an opening to see its games.</p>' : '<p class="muted">No games as ' + color + ' yet.</p>');
+    (rows.length ? '<ul class="rows">' + rows.slice(0, 25).map(function (r) { return familyRow(r, true); }).join("") +
+      '</ul><p class="small muted" style="margin-top:10px">Tap an opening to see its games. To practise one, use the Train tab.</p>' : '<p class="muted">No games as ' + color + ' yet.</p>');
   $(".seg").onclick = function (e) { var b = e.target.closest("button"); if (b) { state.openColor = b.dataset.c; renderOpenings(); } };
   var ul = $(".rows"); if (ul) ul.onclick = function (e) { var b = e.target.closest("button"); if (b) { state.filter = { family: b.dataset.f, color: color }; setTab("games"); } };
 }
 
-/* stats */
+/* ---------- stats ---------- */
 var batch = { running: false, stop: false, done: 0, total: 0 };
 function statRow(name, w, n, extra) { return '<li class="row"><div class="row-top"><span class="name">' + name + '</span><span class="val">' + pct(w, n) + '</span></div><div class="small muted">' + extra + '</div></li>'; }
+function lossEnds(games) {
+  var ends = {}, l = 0; games.forEach(function (g) { if (g.result === "loss") { ends[g.code] = (ends[g.code] || 0) + 1; l++; } });
+  return { ends: ends, losses: l };
+}
+var END_NAMES = { checkmated: "checkmate", timeout: "running out of time", resigned: "resigning", abandoned: "leaving the game" };
+// How the clock relates to your blunders, from the analysed games that have clock times.
+function clockStats() {
+  var buckets = [["More than half your time left", 0.5], ["20–50% of your time left", 0.2], ["5–20% of your time left", 0.05], ["Under 5% of your time left", 0]]
+    .map(function (b) { return { name: b[0], min: b[1], moves: 0, bad: 0 }; });
+  var out = { buckets: buckets, games: 0, spent: 0, moves: 0, spentBad: 0, bad: 0, phase: { o: 0, m: 0, e: 0 } };
+  analysedGames().forEach(function (x) {
+    var g = x.g, rep = x.rep; if (g.local || !timeControl(g)) return;
+    out.games++;
+    for (var i = g.color === "white" ? 0 : 1; i < rep.kinds.length; i += 2) {
+      var c = clockAt(g, i); if (!c) continue;
+      var frac = c.before / c.base, bad = rep.kinds[i] === "b";
+      var b = buckets.filter(function (k) { return frac >= k.min; })[0];
+      b.moves++; out.moves++; out.spent += c.spent; out.phase[rep.phases[i]] += c.spent;
+      if (bad) { b.bad++; out.bad++; out.spentBad += c.spent; }
+    }
+  });
+  return out;
+}
+function clockSection() {
+  var cs = clockStats(); if (!cs.games || !cs.moves) return "";
+  var rate = function (b) { return b.moves ? b.bad / b.moves * 100 : 0; }, top = Math.max.apply(null, cs.buckets.map(rate)) || 1;
+  var html = '<h2>You and the clock</h2><p class="muted">Blunders per 100 of your moves, by how much time you had. From ' + plural(cs.games, "analysed game") + ' with clock times.</p><ul class="rows">';
+  cs.buckets.forEach(function (b) {
+    if (!b.moves) return;
+    html += '<li class="row"><div class="row-top"><span class="name">' + b.name + '</span><span class="val">' + rate(b).toFixed(1) + '</span></div>' +
+      '<div class="bar"><i style="width:' + rate(b) / top * 100 + '%;background:var(--bad)"></i></div><div class="small muted">' + plural(b.moves, "move") + ', ' + plural(b.bad, "blunder") + '</div></li>';
+  });
+  html += '</ul>';
+  var low = { moves: cs.buckets[2].moves + cs.buckets[3].moves, bad: cs.buckets[2].bad + cs.buckets[3].bad }, high = cs.buckets[0], notes = [];
+  if (low.moves >= 30 && high.moves >= 30) {
+    var ratio = rate(low) / (rate(high) || 0.01);
+    notes.push(ratio >= 1.8 ? "You blunder about " + (ratio >= 9.5 ? "10 or more" : ratio.toFixed(1).replace(/\.0$/, "")) + " times as often when you are low on time. Keeping more time for the end of the game would help most here."
+      : ratio <= 0.7 ? "You blunder less when low on time than with plenty of it, so the clock isn’t the cause. Use your time when the position gets sharp."
+      : "Your blunder rate barely changes with the clock, so time pressure isn’t the main cause.");
+  } else notes.push("There aren’t enough moves in time trouble yet to say whether the clock causes your blunders.");
+  if (cs.bad >= 5) {
+    var avg = cs.spent / cs.moves, avgBad = cs.spentBad / cs.bad;
+    notes.push("You spend " + avg.toFixed(1) + " s on an average move and " + avgBad.toFixed(1) + " s on the moves that turn out to be blunders." +
+      (avgBad < avg * 0.6 ? " Those blunders are played quickly: pause before you let go of the piece." : avgBad > avg * 1.6 ? " You often blunder after a long think, so check the simple threats before going deep." : ""));
+  }
+  var total = cs.phase.o + cs.phase.m + cs.phase.e;
+  if (total > 0) notes.push("Where your clock goes: opening " + pct(cs.phase.o, total) + ", middlegame " + pct(cs.phase.m, total) + ", endgame " + pct(cs.phase.e, total) + ".");
+  return html + notes.map(function (t) { return '<p>' + t + '</p>'; }).join("");
+}
 function renderStats() {
   var all = state.games.filter(function (g) { return !g.local; }), n = all.length;
   var c = function (f) { return all.filter(f).length; };
@@ -2480,12 +3121,10 @@ function renderStats() {
     });
     html += '</ul>';
     if (l) {
-      var ends = {}; all.forEach(function (g) { if (g.result === "loss") ends[g.code] = (ends[g.code] || 0) + 1; });
-      var names = { checkmated: "checkmate", timeout: "running out of time", resigned: "resigning", abandoned: "leaving the game" };
+      var ends = lossEnds(all).ends;
       html += '<h2>How your losses end</h2><ul class="rows">' + Object.keys(ends).sort(function (a, b) { return ends[b] - ends[a]; }).slice(0, 4).map(function (k) {
-        return '<li class="row"><div class="row-top"><span class="name">By ' + (names[k] || k) + '</span><span class="val">' + pct(ends[k], l) + '</span></div><div class="bar"><i style="width:' + ends[k] / l * 100 + '%"></i></div></li>';
+        return '<li class="row"><div class="row-top"><span class="name">By ' + (END_NAMES[k] || k) + '</span><span class="val">' + pct(ends[k], l) + '</span></div><div class="bar"><i style="width:' + ends[k] / l * 100 + '%"></i></div></li>';
       }).join("") + '</ul>';
-      if (l >= 8 && (ends.timeout || 0) / l >= 0.3) html += '<div class="note">Many of your losses are on time. Try a slower time control, or move faster in the opening.</div>';
     }
   }
   var done = state.games.filter(function (g) { return g.a; });
@@ -2511,6 +3150,7 @@ function renderStats() {
       html += '<div class="note">Your weakest phase is the ' + weak.toLowerCase() + '. ' + tips[weak] + '</div>';
     }
     if (done.length < 10) html += '<p class="small muted">With only a few analysed games these numbers jump around.</p>';
+    html += clockSection();
   }
   var left = state.games.filter(function (g) { return !g.a && !g.skip; }).length;
   if (batch.running) html += '<p class="small muted" id="btext">Analysing game ' + (batch.done + 1) + ' of ' + batch.total + '… Keep this screen open.</p><div class="progress"><i id="bbar" style="width:' + batch.done / batch.total * 100 + '%"></i></div><button class="btn quiet wide" id="bstop">Stop</button>';
@@ -2518,16 +3158,20 @@ function renderStats() {
   html += '<h2>Settings</h2><p class="small muted">Analysis depth. Deeper is more accurate but slower.</p><div class="seg" id="speed">' +
     [["fast", "Fast"], ["normal", "Normal"], ["deep", "Deep"]].map(function (s) { return '<button data-s="' + s[0] + '" aria-pressed="' + (state.speed === s[0]) + '">' + s[1] + '</button>'; }).join("") + '</div>' +
     (engineKind === "backup" ? '<div class="note">Running on the backup engine, which is less accurate. Put the two stockfish-19-lite-single files in the same folder as this page for the full engine.</div>' : '') +
+    '<p class="small muted">' + (cloud.ok() ? 'Sync is on: your analyses and training progress are saved to your Telegram account and follow you to your other devices.'
+      : 'Sync is off here. Open the app inside Telegram to share your analyses and training progress between devices.') + '</p>' +
     '<button class="btn quiet wide" id="change">Change username</button>' +
-    '<p class="small muted" style="margin-top:18px">Games come from Chess.com’s public data. Analysis by Stockfish, free software under the GPL-3.0 licence, built for the web by the stockfish.js project. Everything is saved on this device only.</p>';
+    '<p class="small muted" style="margin-top:18px">Games come from Chess.com’s public data. Analysis by Stockfish, free software under the GPL-3.0 licence, built for the web by the stockfish.js project.</p>';
   view.innerHTML = html;
-  $("#speed").onclick = function (e) { var b = e.target.closest("button"); if (b) { state.speed = b.dataset.s; store.set("speed", state.speed); renderStats(); } };
+  $("#speed").onclick = function (e) { var b = e.target.closest("button"); if (b) { state.speed = b.dataset.s; store.set("speed", state.speed); cloud.pushSettings(); renderStats(); } };
   $("#change").onclick = function () {
-    var question = "Remove " + state.user + "’s games and saved analyses from this device?";
+    var question = "Remove " + state.user + "’s games, analyses and training progress from this device?";
     var reset = function (yes) {
       if (!yes) return;
       Object.keys(localStorage).forEach(function (k) { if (k.indexOf("ca:") === 0) localStorage.removeItem(k); });
-      state.user = ""; state.games = []; state.archives = { all: [], done: [] }; state.filter = null; render();
+      store.set("v", DATA_VERSION);
+      if (cloud.ok()) cloud.call("removeItem", ["user"]);
+      state.user = ""; state.games = []; state.archives = { all: [], done: [] }; state.filter = null; state.progress = {}; state.scout = null; render();
     };
     try { if (tg && tg.showConfirm && tg.initData) { tg.showConfirm(question, reset); return; } } catch (e) {}
     reset(confirm(question));
@@ -2538,7 +3182,7 @@ function renderStats() {
 async function runBatch() {
   var todo = state.games.filter(function (g) { return !g.a && !g.skip; }).slice(0, 10);
   batch = { running: true, stop: false, done: 0, total: todo.length, error: "" };
-  if (state.tab === "stats" && !state.game) renderStats();
+  if (state.tab === "stats" && !fullScreen()) renderStats();
   for (var i = 0; i < todo.length && !batch.stop; i++) {
     try {
       var rep = await analyseGame(todo[i], function (f) { var bar = $("#bbar"); if (bar) bar.style.width = (batch.done + f) / batch.total * 100 + "%"; }, function () { return batch.stop; });
@@ -2551,11 +3195,104 @@ async function runBatch() {
     var text = $("#btext"); if (text && batch.done < batch.total) text.textContent = "Analysing game " + (batch.done + 1) + " of " + batch.total + "… Keep this screen open.";
   }
   batch.running = false;
-  if (state.tab === "stats" && !state.game) renderStats();
+  if (state.tab === "stats" && !fullScreen()) renderStats();
 }
 
+/* ---------- scout an opponent ---------- */
+var SCOUT_MONTHS = 2, SCOUT_GAMES = 5;
+function renderScout() {
+  var S = state.scout || {};
+  var html = '<h1>Scout an opponent</h1><p class="muted">Look up any Chess.com player before you play them: what they open with, where they score badly, and how they lose.</p>' +
+    '<div class="field"><input type="text" id="sname" placeholder="Their Chess.com username" autocapitalize="none" autocomplete="off" spellcheck="false" value="' + esc(S.name || "") + '">' +
+    '<button class="btn" id="sgo"' + (S.loading ? " disabled" : "") + '>' + (S.loading ? "Loading…" : "Look up") + '</button></div>' +
+    (S.error ? '<div class="note err">' + esc(S.error) + '</div>' : '');
+  if (S.games) {
+    var games = S.games, n = games.length;
+    if (!n) html += '<p class="muted">' + esc(S.name) + ' has no standard games in the last ' + SCOUT_MONTHS + ' months.</p>';
+    else {
+      var c = function (f) { return games.filter(f).length; }, w = c(function (g) { return g.result === "win"; }), d = c(function (g) { return g.result === "draw"; }), l = n - w - d;
+      var ratings = {}; games.slice().reverse().forEach(function (g) { if (g.ur) ratings[g.tc] = g.ur; });
+      var rtext = Object.keys(ratings).map(function (t) { return t + " " + ratings[t]; }).join(", ");
+      html += '<h2>' + esc(S.name) + '</h2><p class="muted">' + plural(n, "game") + ' in the last ' + SCOUT_MONTHS + ' months' + (rtext ? '. Ratings: <span class="num">' + esc(rtext) + '</span>' : '') + '.</p>' +
+        wdlBar(w, d, l) + '<p><b class="num" style="font-size:19px">' + pct(w, n) + '</b> won, ' + pct(d, n) + ' drawn, ' + pct(l, n) + ' lost</p>';
+      var h2h = state.games.filter(function (g) { return !g.local && g.opp.toLowerCase() === S.name.toLowerCase(); });
+      if (h2h.length) {
+        var hw = h2h.filter(function (g) { return g.result === "win"; }).length, hd = h2h.filter(function (g) { return g.result === "draw"; }).length;
+        html += '<p>Your record against them: <b>' + hw + ' won, ' + hd + ' drawn, ' + (h2h.length - hw - hd) + ' lost</b>.</p>';
+      }
+      var hints = [];
+      [["white", "When they have White"], ["black", "When they have Black"]].forEach(function (p) {
+        var rows = byFamily(games, p[0]); if (!rows.length) return;
+        html += '<h2>' + p[1] + '</h2><ul class="rows">' + rows.slice(0, 4).map(function (r) { return familyRow(r, false); }).join("") + '</ul>';
+        var solid = rows.filter(function (r) { return r.n >= 3; });
+        if (solid.length >= 2) {
+          var worst = solid.slice().sort(function (a, b) { return familyScore(a) - familyScore(b); })[0];
+          hints.push("With " + (p[0] === "white" ? "White" : "Black") + " they do worst in the " + esc(worst.family) + " (" + pct(worst.win, worst.n) + " wins in " + plural(worst.n, "game") + ").");
+        }
+      });
+      var le = lossEnds(games);
+      if (le.losses >= 4) {
+        var topEnd = Object.keys(le.ends).sort(function (a, b) { return le.ends[b] - le.ends[a]; })[0];
+        hints.push(pct(le.ends[topEnd], le.losses) + " of their losses come by " + (END_NAMES[topEnd] || topEnd) + "." +
+          (topEnd === "timeout" && le.ends[topEnd] / le.losses >= 0.35 ? " They get into time trouble: keep the position complicated and your own clock healthy." : ""));
+      }
+      if (hints.length) html += '<h2>What to aim for</h2>' + hints.map(function (h) { return '<p>' + h + '</p>'; }).join("");
+      html += '<h2>How they play each phase</h2>';
+      if (S.phase) {
+        var ph = S.phase, rowsP = [["Opening", ph.o], ["Middlegame", ph.m], ["Endgame", ph.e]].filter(function (r) { return r[1] !== null; });
+        html += '<p class="muted">From their last ' + plural(ph.games, "game") + ': ' + ph.blunders.toFixed(1) + ' blunders a game.</p><ul class="rows">' + rowsP.map(function (r) {
+          return '<li class="row"><div class="row-top"><span class="name">' + r[0] + '</span><span class="val">' + Math.round(r[1]) + '%</span></div><div class="bar"><i style="width:' + r[1] + '%"></i></div></li>';
+        }).join("") + '</ul>';
+        if (rowsP.length >= 2) html += '<div class="note">Their weakest phase is the ' + rowsP.slice().sort(function (a, b) { return a[1] - b[1]; })[0][0].toLowerCase() + '.</div>';
+      } else if (S.analysing) html += '<p class="small muted" id="stext">Analysing their games… Keep this screen open.</p><div class="progress"><i id="sbar" style="width:' + (S.progress || 0) * 100 + '%"></i></div>';
+      else html += (S.phaseError ? '<div class="note err">' + esc(S.phaseError) + '</div>' : '') +
+        '<p class="muted">Run the engine over their latest games to see their accuracy in the opening, middlegame and endgame.</p><button class="btn wide" id="sdeep">Analyse their last ' + Math.min(SCOUT_GAMES, n) + ' games</button>';
+    }
+  }
+  view.innerHTML = html;
+  var input = $("#sname");
+  $("#sgo").onclick = function () { scoutLookup(input.value); };
+  input.onkeydown = function (e) { if (e.key === "Enter") scoutLookup(input.value); };
+  if ($("#sdeep")) $("#sdeep").onclick = scoutAnalyse;
+}
+async function scoutLookup(raw) {
+  var name = raw.trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9_-]{3,30}$/.test(name)) { state.scout = { name: name, error: "That doesn’t look like a Chess.com username." }; return renderScout(); }
+  var S = state.scout = { name: name, loading: true }; renderScout();
+  try { S.games = await fetchPlayer(name, SCOUT_MONTHS); } catch (e) { S.error = e.message || "Something went wrong."; }
+  S.loading = false;
+  if (state.scout === S && state.tab === "scout" && !fullScreen()) renderScout();
+}
+async function scoutAnalyse() {
+  var S = state.scout, todo = S.games.slice(0, SCOUT_GAMES), reps = [];
+  S.analysing = true; S.progress = 0; S.phaseError = ""; renderScout();
+  var alive = function () { return state.scout === S && state.tab === "scout"; };
+  for (var i = 0; i < todo.length && alive(); i++) {
+    try {
+      reps.push(await analyseGame(todo[i], function (f) { S.progress = (i + f) / todo.length; var bar = $("#sbar"); if (bar) bar.style.width = S.progress * 100 + "%"; }, function () { return !alive(); }));
+    } catch (e) { if (!/too short/.test(e.message || "") && alive()) { S.phaseError = e.message || "Analysis failed."; break; } }
+  }
+  S.analysing = false;
+  if (reps.length && !S.phaseError) {
+    var mean = function (k) { var v = reps.map(function (r) { return r.ph[k].acc; }).filter(function (x) { return x !== null; }); return v.length ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null; };
+    S.phase = { games: reps.length, o: mean("o"), m: mean("m"), e: mean("e"), blunders: reps.reduce(function (a, r) { return a + r.blunder; }, 0) / reps.length };
+  } else if (!S.phaseError && alive()) S.phaseError = "Those games couldn’t be analysed.";
+  if (alive() && !fullScreen()) renderScout();
+}
+
+/* ---------- start ---------- */
 render();
-if (state.user) loadGames(state.user, false).then(function (added) { if (added && !state.game && state.tab === "games") renderGames(); }).catch(function () {});
+(async function () {
+  var cloudUser = "";
+  try { cloudUser = await cloud.pullSettings(); } catch (e) {}
+  if (!state.user && cloudUser) return chooseUser(cloudUser);          // first run on this device: pick up the username from the cloud
+  if (!state.user) return;
+  if (cloud.ok() && cloudUser !== state.user) cloud.pushSettings();
+  try {
+    var added = await loadGames(state.user, false), pulled = await cloud.syncReports();
+    if ((added || pulled) && !fullScreen()) render();
+  } catch (e) {}
+})();
 </script>
 </body>
 </html>
