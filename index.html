@@ -2418,6 +2418,45 @@ var cloud = {
   }
 };
 
+/* ---------- sounds (made in the browser, no audio files) ---------- */
+var audio = null;
+state.sound = store.get("sound", true);
+function audioCtx() {
+  if (audio === null) { try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = false; } }
+  if (audio && audio.state === "suspended") { try { audio.resume(); } catch (e) {} }
+  return audio;
+}
+// Browsers only allow sound after a touch or click, so wake the audio up on the first one.
+document.addEventListener("pointerdown", function () { if (state.sound) audioCtx(); }, { passive: true });
+function tone(a, freq, at, dur, type, vol, slideTo) {
+  var osc = a.createOscillator(), g = a.createGain();
+  osc.type = type; osc.frequency.setValueAtTime(freq, at);
+  if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, at + dur);
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+  osc.connect(g); g.connect(a.destination); osc.start(at); osc.stop(at + dur + 0.02);
+}
+function thud(a, at, dur, vol, cutoff) {       // a short burst of filtered noise: the knock of a piece on wood
+  var n = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, n, a.sampleRate), d = buf.getChannelData(0);
+  for (var i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  var src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
+  src.buffer = buf; f.type = "lowpass"; f.frequency.value = cutoff; g.gain.value = vol;
+  src.connect(f); f.connect(g); g.connect(a.destination); src.start(at);
+}
+function sfx(name) {
+  if (!state.sound) return;
+  var a = audioCtx(); if (!a) return;
+  try {
+    var t = a.currentTime + 0.01;
+    if (name === "move") { thud(a, t, 0.05, 0.55, 1100); tone(a, 190, t, 0.07, "sine", 0.35, 95); }
+    else if (name === "capture") { thud(a, t, 0.08, 0.9, 2600); tone(a, 130, t, 0.11, "triangle", 0.45, 60); }
+    else if (name === "check") { thud(a, t, 0.05, 0.5, 1100); tone(a, 700, t + 0.03, 0.09, "triangle", 0.22); tone(a, 930, t + 0.12, 0.15, "triangle", 0.22); }
+    else if (name === "right") { tone(a, 587, t, 0.11, "sine", 0.3); tone(a, 880, t + 0.1, 0.22, "sine", 0.3); }
+    else if (name === "wrong") { tone(a, 220, t, 0.16, "sawtooth", 0.16, 150); tone(a, 165, t + 0.13, 0.22, "sawtooth", 0.16, 110); }
+    else if (name === "done") { [523, 659, 784, 1047].forEach(function (f, i) { tone(a, f, t + i * 0.09, 0.26, "sine", 0.26); }); }
+  } catch (e) {}
+}
+function moveSound(san) { sfx(/[+#]/.test(san) ? "check" : /x/.test(san) ? "capture" : "move"); }
+
 /* ---------- the board ---------- */
 function sqXY(sq, flip) { var f = sq.charCodeAt(0) - 97, r = +sq[1] - 1; return flip ? [(7 - f) * 100, r * 100] : [f * 100, (7 - r) * 100]; }
 // o: {tints: {square: colour}, arrow: {from, to}, dots: [squares], live: true to accept taps}
@@ -2497,6 +2536,102 @@ function evalBar(win, meWhite) {           // your winning chances as a bar besi
   return '<div class="evalbar' + (meWhite ? "" : " me-black") + '" aria-hidden="true"><i style="height:' + Math.max(2, Math.min(98, win)) + '%"></i></div>';
 }
 
+/* ---------- opening courses ----------
+   Each line is standard opening theory, 6 to 8 moves deep, ending on your own move.
+   color: the side you play. m: the moves. idea: what the line is about. */
+var COURSES = [
+  { id: "italian", name: "Italian Game", color: "w", about: "Fast development and pressure on f7. A good first opening with White.", lines: [
+    { n: "Giuoco Piano: break in the centre", m: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Bd2 Bxd2+ Nbxd2", idea: "c3 prepares d4. After the bishop check you block with Bd2 and keep a strong pawn centre." },
+    { n: "Giuoco Pianissimo: the slow build-up", m: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3", idea: "You keep the centre closed with d3, castle, and tuck the bishop on b3 before pushing d4 later." },
+    { n: "Two Knights: the Ng5 attack", m: "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Be2", idea: "Ng5 hits f7 at once. Black gives a pawn for activity; you take it and retreat the bishop safely." },
+    { n: "Fried Liver Attack", m: "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7 Kxf7 Qf3+ Ke6 Nc3", idea: "If Black recaptures on d5 with the knight, you sacrifice on f7 and drag the king into the centre." },
+    { n: "Two Knights: quiet d3", m: "e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O Re1 d6 c3", idea: "No early fireworks: you defend e4 with d3, castle and prepare d4 with c3 and Re1." },
+    { n: "Evans Gambit", m: "e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O", idea: "You give the b-pawn to win time for c3 and d4, then castle with a big lead in development." }
+  ] },
+  { id: "ruy", name: "Ruy Lopez", color: "w", about: "Long-term pressure on e5 through the knight on c6. The classic 1.e4 e5 opening.", lines: [
+    { n: "Closed: the main line", m: "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3", idea: "You keep the bishop with Ba4 and Bb3, protect e4 with Re1, and play c3 to prepare d4." },
+    { n: "Berlin Defence: the endgame", m: "e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6 Bxc6 dxc6 dxe5 Nf5 Qxd8+", idea: "Black takes e4; you open the centre with d4 and trade queens into an endgame where Black has lost castling." },
+    { n: "Exchange Variation", m: "e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O f6 d4 exd4 Nxd4 c5 Nb3", idea: "You double Black’s pawns at once. With queens off, your healthy kingside majority can make a passed pawn." },
+    { n: "Open Ruy Lopez", m: "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Nxe4 d4 b5 Bb3 d5 dxe5", idea: "When Black grabs e4, you strike with d4 at once and win the pawn back on e5." },
+    { n: "Schliemann: calm d3", m: "e4 e5 Nf3 Nc6 Bb5 f5 d3 fxe4 dxe4 Nf6 O-O Bc5 Qd3 d6 Qc4", idea: "Against the wild ...f5 you simply support e4 with d3, castle, and aim the queen at the weakened diagonal." },
+    { n: "Classical Defence", m: "e4 e5 Nf3 Nc6 Bb5 Bc5 O-O Nd4 Nxd4 Bxd4 c3 Bb6 d4 c6 Ba4", idea: "You trade the knight that jumps to d4, then gain time on the bishop with c3 and build the d4 centre." }
+  ] },
+  { id: "london", name: "London System", color: "w", about: "The same solid setup against almost anything: Bf4, e3, c3, Nf3, Bd3.", lines: [
+    { n: "Against ...d5 and ...c5", m: "d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6 Bg3 O-O Bd3", idea: "Bishop out before e3, a c3-d4-e3 pawn triangle, and Bg3 so a trade on g3 opens the h-file for you." },
+    { n: "Against the King’s Indian setup", m: "d4 Nf6 Bf4 g6 Nf3 Bg7 e3 O-O Be2 d6 h3 c5 c3 Nc6 O-O", idea: "h3 gives the bishop a home on h2. You keep the centre solid and let Black come to you." },
+    { n: "Against a mirror ...Bf5", m: "d4 d5 Bf4 Bf5 e3 e6 c4 c6 Nc3 Nf6 Qb3 Qb6 c5 Qxb3 axb3", idea: "When Black copies you, switch to c4 and Qb3. After the queen trade your open a-file gives queenside pressure." },
+    { n: "Against early ...Qb6", m: "d4 d5 Bf4 c5 e3 Nc6 c3 Qb6 Qb3 Qxb3 axb3 cxd4 exd4 Bf5 Nd2", idea: "Black attacks b2; you answer with Qb3. If the queens come off, the open a-file and your compact pawns give you a pleasant endgame." },
+    { n: "Against ...e6 and ...Bd6", m: "d4 d5 Bf4 Nf6 e3 e6 Nf3 Bd6 Bg3 O-O Nbd2 c5 c3 Nc6 Bd3", idea: "Don’t trade on d6 yourself. Keep the tension with Bg3 and finish the usual setup." }
+  ] },
+  { id: "qg", name: "Queen’s Gambit", color: "w", about: "You offer the c-pawn to pull Black’s d-pawn away from the centre.", lines: [
+    { n: "Declined: the main setup", m: "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 Nbd7 Rc1 c6 Bd3", idea: "Pin the knight with Bg5, develop behind the pawns, and put the rook on the c-file before it opens." },
+    { n: "Declined: Exchange Variation", m: "d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5 Be7 e3 O-O Bd3 Nbd7 Qc2", idea: "You fix the pawn structure early. Bd3 and Qc2 line up on h7 and prepare the minority attack with b4-b5." },
+    { n: "Accepted: win the pawn back", m: "d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5 O-O a6 a4 Nc6 Qe2", idea: "Black can’t keep the pawn. You regain it with e3 and Bxc4, and a4 stops ...b5." },
+    { n: "Accepted: punish the greedy ...b5", m: "d4 d5 c4 dxc4 e3 b5 a4 c6 axb5 cxb5 Qf3", idea: "If Black tries to hold c4 with ...b5, a4 breaks the chain and Qf3 attacks the rook in the corner." },
+    { n: "Slav Defence", m: "d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3 e6 Bxc4 Bb4 O-O", idea: "a4 stops Black holding the pawn with ...b5. You recapture on c4 and castle with a slight space advantage." },
+    { n: "Albin Countergambit", m: "d4 d5 c4 e5 dxe5 d4 Nf3 Nc6 g3 Be6 Nbd2 Qd7 Bg2 O-O-O O-O", idea: "Take the pawn but never play e3 early. The bishop on g2 and quick castling make Black’s d-pawn a target." }
+  ] },
+  { id: "scotch", name: "Scotch Game", color: "w", about: "Open the centre on move three and play with free pieces.", lines: [
+    { n: "Classical: ...Bc5", m: "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 Be3 Qf6 c3 Nge7 Bc4 O-O O-O", idea: "Be3 and c3 hold the knight on d4 against the pressure from c5 and f6. Then you finish development." },
+    { n: "Mieses: ...Nf6", m: "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5 Qe7 Qe2 Nd5 c4", idea: "You trade knights and push e5. The queens face each other on the e-file, then c4 chases the knight." },
+    { n: "Scotch Gambit", m: "e4 e5 Nf3 Nc6 d4 exd4 Bc4 Nf6 e5 d5 Bb5 Ne4 Nxd4 Bd7 Bxc6", idea: "You delay taking on d4 to develop fast. After ...d5 the bishop pins the knight and you win the pawn back." },
+    { n: "Steinitz: ...Qh4", m: "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Qh4 Nc3 Bb4 Be2 Qxe4 Nb5", idea: "Black’s early queen raid wins a pawn but loses time. Nb5 threatens a fork on c7 and Black’s king gets stuck." }
+  ] },
+  { id: "sicilian", name: "Sicilian Defence", color: "b", about: "Fight for the centre from the side with ...c5. Black’s most ambitious answer to 1.e4.", lines: [
+    { n: "Najdorf", m: "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6 f3 Be7", idea: "...a6 keeps White’s pieces off b5. Then ...e5 kicks the knight and you develop behind a solid pawn on d6." },
+    { n: "Dragon", m: "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6", idea: "The bishop on g7 breathes fire down the long diagonal. Castle quickly: White is coming with f3, Qd2 and h4." },
+    { n: "Accelerated Dragon", m: "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6 Nc3 Bg7 Be3 Nf6 Bc4 O-O Bb3 d6", idea: "You fianchetto before playing ...d6, keeping the option of ...d5 in one move if White is careless." },
+    { n: "Against the Alapin (2.c3)", m: "e4 c5 c3 Nf6 e5 Nd5 d4 cxd4 Nf3 Nc6 cxd4 d6 Bc4 Nb6 Bb5 dxe5", idea: "Attack e4 at once with ...Nf6. The knight settles on d5 and ...d6 chips away at White’s advanced pawn." },
+    { n: "Against the Smith-Morra Gambit", m: "e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 d6 Bc4 e6 O-O Nf6 Qe2 Be7", idea: "Take the pawn and build a small, solid centre with ...d6 and ...e6. Develop calmly and keep the extra pawn." },
+    { n: "Against an early Bc4", m: "e4 c5 Bc4 e6 Nf3 Nc6 Nc3 a6 a4 Nf6 d3 d5 exd5 exd5 Ba2 Be7", idea: "...e6 blunts the bishop straight away, and ...d5 comes with gain of time." }
+  ] },
+  { id: "french", name: "French Defence", color: "b", about: "A rock-solid pawn chain. You attack White’s centre with ...c5 and pressure d4.", lines: [
+    { n: "Advance Variation", m: "e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6 Be2 cxd4 cxd4 Nh6 Nc3 Nf5", idea: "Everything aims at d4: the pawn on c5, the knight on c6, the queen on b6, and the knight heading for f5." },
+    { n: "Exchange Variation", m: "e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O Bg5 Bg4 Nbd2 Nbd7", idea: "The position is symmetrical, so develop actively and copy sensibly. Your bad bishop is free here." },
+    { n: "Winawer", m: "e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3 Ne7 Qg4 Qc7 Qxg7 Rg8", idea: "You give the bishop to wreck White’s queenside pawns. If the queen grabs g7, your rook and queen get open lines." },
+    { n: "Classical: Steinitz", m: "e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5 Nf3 Nc6 Be3 cxd4 Nxd4 Bc5", idea: "The knight drops back to d7 to support ...c5. Then you pile up on d4 with knight and bishop." },
+    { n: "Tarrasch", m: "e4 e6 d4 d5 Nd2 c5 exd5 exd5 Ngf3 Nc6 Bb5 Bd6 dxc5 Bxc5 O-O Ne7", idea: "You accept an isolated d-pawn in return for free, active pieces. ...Ne7 breaks the pin without doubling pawns." }
+  ] },
+  { id: "caro", name: "Caro-Kann Defence", color: "b", about: "Like the French, but your light bishop gets out before you play ...e6.", lines: [
+    { n: "Advance Variation", m: "e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 cxd4 Nxd4 Ne7 O-O Nbc6", idea: "Bishop out to f5 first, then ...e6 and ...c5 to attack the base of White’s pawn chain." },
+    { n: "Classical", m: "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7 h5 Bh7", idea: "The bishop develops with tempo on the knight. ...h6 gives it a retreat when White pushes the h-pawn." },
+    { n: "Exchange Variation", m: "e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4 Qb3 Qd7 Nd2 e6", idea: "Develop the bishop to g4 before ...e6. ...Qd7 covers b7 and keeps everything protected." },
+    { n: "Panov Attack", m: "e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3 e6 Nf3 Bb4 cxd5 Nxd5 Bd2 Nc6", idea: "White plays for an isolated queen’s pawn. You blockade it with a knight on d5 and develop with ...Bb4." },
+    { n: "Fantasy Variation (3.f3)", m: "e4 c6 d4 d5 f3 dxe4 fxe4 e5 Nf3 Bg4 Bc4 Nd7 O-O Ngf6 c3 Bd6", idea: "Punish f3 by striking back with ...e5 at once. White’s king is a little airy, so develop fast." },
+    { n: "Two Knights", m: "e4 c6 Nc3 d5 Nf3 Bg4 h3 Bxf3 Qxf3 e6 d4 Nf6 Bd3 dxe4 Nxe4 Nxe4", idea: "You trade the bishop for the knight and set up with ...e6: a compact position with no weaknesses." }
+  ] },
+  { id: "e5", name: "1.e4 e5 with Black", color: "b", about: "Meet 1.e4 with 1...e5 and know what to do against each of White’s main tries.", lines: [
+    { n: "Against the Italian", m: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3 Ba7", idea: "Mirror White’s calm development. ...a6 and ...Ba7 keep your bishop safe from d4 and b4 pushes." },
+    { n: "Against the Ng5 attack", m: "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Be2 h6", idea: "Never recapture on d5 with the knight. ...Na5 hits the bishop, and you get quick development for the pawn." },
+    { n: "Against the Ruy Lopez", m: "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O", idea: "...a6 and ...b5 push the bishop back, ...Be7 and ...d6 hold e5, and you castle into a sound position." },
+    { n: "Against the Scotch", m: "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5 Qe7 Qe2 Nd5 c4 Ba6", idea: "...Qe7 pins the e-pawn so your knight can sit on d5. ...Ba6 then pins the c4 pawn to White’s queen." },
+    { n: "Against the King’s Gambit", m: "e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5 Nf6 Bc4 d5 exd5 Bd6 d4 Nh5", idea: "Take the pawn and hold it with ...g5. When h4 comes, push past with ...g4, then develop with ...Nf6, ...d5 and ...Bd6, hitting the knight on e5." },
+    { n: "Against the Vienna Gambit", m: "e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3 f5 exf6 Bxf6", idea: "Answer f4 with ...d5 in the centre. Your knight lands on e4 and ...f5 supports it." }
+  ] },
+  { id: "kid", name: "King’s Indian Defence", color: "b", about: "Let White build a big centre, then attack it with ...e5 or ...c5 and play on the kingside.", lines: [
+    { n: "Classical: main line", m: "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7", idea: "...e5 challenges the centre. When White closes it with d5, your knight goes to e7 and you prepare ...f5." },
+    { n: "Classical: Exchange", m: "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 dxe5 dxe5 Qxd8 Rxd8", idea: "The queen trade is harmless. Your rook lands on d8 and the hole on d4 belongs to your pieces." },
+    { n: "Sämisch", m: "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3 c5 Nge2 Nc6 d5 Ne5", idea: "Against the f3 wall, strike with ...c5 at once. If White closes the centre with d5, your knight jumps to the fine e5 square." },
+    { n: "Four Pawns Attack", m: "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f4 O-O Nf3 c5 d5 e6 Be2 exd5", idea: "White’s huge centre is a target. Hit it from the side with ...c5 and ...e6 and open the e-file." },
+    { n: "Fianchetto Variation", m: "d4 Nf6 c4 g6 Nf3 Bg7 g3 O-O Bg2 d6 O-O Nbd7 Nc3 e5 e4 c6", idea: "Solid development with ...Nbd7 and ...e5. ...c6 controls d5 and gives your queen the c7 and b6 squares." },
+    { n: "Against the London", m: "d4 Nf6 Bf4 g6 Nf3 Bg7 e3 O-O Be2 d6 h3 Nbd7 O-O Qe8 c4 e5", idea: "...Qe8 supports ...e5, which gains time by hitting the London bishop." }
+  ] },
+  { id: "qgd", name: "Against 1.d4: Queen’s Gambit Declined", color: "b", about: "Hold the centre with ...d5 and ...e6. Solid, classical, and hard to break down.", lines: [
+    { n: "Tartakower setup", m: "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6 Bh4 b6 cxd5 Nxd5", idea: "...h6 asks the bishop a question and ...b6 gives your own bishop a square. Recapturing with the knight trades pieces and frees your game." },
+    { n: "Exchange Variation", m: "d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5 c6 e3 Be7 Bd3 O-O Qc2 Nbd7", idea: "...c6 makes d5 rock solid. Develop simply; later ...Re8 and ...Nf8 guard your king." },
+    { n: "Against the London", m: "d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6 Bg3 O-O Bd3 b6", idea: "...c5 and ...Nc6 claim space, and ...Bd6 offers to trade White’s favourite bishop." },
+    { n: "Slav Defence", m: "d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3 e6 Bxc4 Bb4 O-O O-O", idea: "You take on c4 so the bishop can come out to f5 before ...e6. A solid structure with every piece active." },
+    { n: "Against the Catalan", m: "d4 d5 c4 e6 Nf3 Nf6 g3 Be7 Bg2 O-O O-O dxc4 Qc2 a6 Qxc4 b5", idea: "Take on c4, and when White’s queen recaptures, ...a6 and ...b5 gain time and free your bishop for b7." },
+    { n: "Against the Bf4 line", m: "d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7 Bf4 O-O e3 c5 dxc5 Bxc5 Qc2 Nc6", idea: "With no pin on your knight, strike with ...c5 at once and develop the knight to its best square." }
+  ] },
+  { id: "scandi", name: "Scandinavian Defence", color: "b", about: "Challenge e4 on move one. Little theory, clear plans.", lines: [
+    { n: "Main line: ...Qa5", m: "e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6 Bc4 Bf5 Bd2 e6 Qe2 Bb4", idea: "The queen sidesteps to a5. ...c6 gives it a way home, and the bishop gets out to f5 before ...e6." },
+    { n: "Modern: ...Qd6", m: "e4 d5 exd5 Qxd5 Nc3 Qd6 d4 Nf6 Nf3 c6 Ne5 Nbd7 Nc4 Qc7 Qf3 Nb6", idea: "From d6 the queen watches the centre. When the knight chases it, c7 is a safe home." },
+    { n: "The 2...Nf6 line", m: "e4 d5 exd5 Nf6 d4 Nxd5 Nf3 Bg4 Be2 e6 O-O Be7 c4 Nb6 Nc3 O-O", idea: "Recapture with the knight instead of the queen, so White gains no time attacking it. Then simple development." },
+    { n: "Against 3.Nf3", m: "e4 d5 exd5 Qxd5 Nf3 Bg4 Be2 Nc6 d4 O-O-O c4 Qf5 Be3 Bxf3 Bxf3 Nxd4", idea: "If White doesn’t chase the queen, castle long and aim everything at d4. The knight capture works thanks to a check on e6." }
+  ] }
+];
+
 /* ---------- navigation ---------- */
 var view = $("#view"), tabs = $("#tabs");
 function fullScreen() { return !!state.game || !!(state.train && state.train.mode !== "home"); }
@@ -2518,7 +2653,11 @@ function render() {
 }
 function goBack() {
   if (state.game) return closeGame();
-  if (state.train && state.train.mode !== "home") { state.train.closed = true; state.train = null; render(); }
+  if (!state.train) return;
+  var course = state.train.mode === "course" ? state.train.course : null;
+  state.train.closed = true;
+  state.train = course ? { mode: "courseHome", course: course } : null;      // a line goes back to its course, everything else to Train
+  render(); window.scrollTo(0, 0);
 }
 try { tg && tg.BackButton && tg.BackButton.onClick(goBack); } catch (e) {}
 
@@ -2725,8 +2864,8 @@ function gameGo(ply) {
   if (ply === G.ply && !G.showBest) return;
   var from = G.showBest ? -9 : G.ply, flip = G.meta.color === "black";
   G.ply = ply; G.showBest = false; renderGame();
-  if (ply === from + 1) slidePiece(G.moves[ply - 1].from, G.moves[ply - 1].to, flip);
-  else if (ply === from - 1) slidePiece(G.moves[ply].to, G.moves[ply].from, flip);
+  if (ply === from + 1) { slidePiece(G.moves[ply - 1].from, G.moves[ply - 1].to, flip); moveSound(G.sans[ply - 1]); }
+  else if (ply === from - 1) { slidePiece(G.moves[ply].to, G.moves[ply].from, flip); sfx("move"); }
 }
 function scrubTo(x) {
   var graph = $("#graph"), G = state.game; if (!graph || !G) return;
@@ -2776,25 +2915,28 @@ var drillPick = { color: "white", family: "" };
 function renderTrain() {
   if (state.train && state.train.mode === "puzzle") return renderPuzzle();
   if (state.train && state.train.mode === "drill") return renderDrill();
+  if (state.train && state.train.mode === "courseHome") return renderCourseHome();
+  if (state.train && state.train.mode === "course") return renderCourse();
   var q = puzzleQueue(), ready = q.due.length + q.fresh.length;
   var fams = {};
   state.games.forEach(function (g) { if (!g.local && g.color === drillPick.color && g.family !== "Unknown") fams[g.family] = (fams[g.family] || 0) + 1; });
   var top = Object.keys(fams).sort(function (a, b) { return fams[b] - fams[a]; }).slice(0, 6);
   if (drillPick.family && top.indexOf(drillPick.family) < 0) drillPick.family = "";
   var mine = state.games.filter(function (g) { return !g.local && g.color === drillPick.color; }).length;
-  view.innerHTML = '<h1>Train</h1>' +
+  view.innerHTML = '<h1>Train</h1>' + coursesCard() +
     '<div class="card"><h2>Your blunders</h2>' +
     (ready ? '<p>Each blunder from your analysed games becomes a position to solve: find the move you should have played.</p>' +
       '<p class="muted small">' + q.due.length + ' to repeat now, ' + q.fresh.length + ' new, ' + q.learned + ' learned.</p><button class="btn wide" id="pstart">Practise ' + plural(Math.min(PUZZLES_PER_SESSION, ready), "position") + '</button>'
       : (q.learned || Object.keys(state.progress).length ? '<p class="muted">Nothing to repeat right now. Solved positions come back after a few days, and new ones appear when you analyse more games.</p>'
         : '<p class="muted">Analyse a few games first (open one from Games, or use the button on the Stats tab). Your blunders will appear here as positions to solve.</p>')) +
     '</div>' +
-    '<div class="card"><h2>Your openings</h2><p>Play your openings against the moves your opponents really chose. Stockfish checks every move you make.</p>' +
+    '<div class="card"><h2>Against your real opponents</h2><p>Play your own openings against the moves your Chess.com opponents really chose. Stockfish checks every move you make.</p>' +
     '<div class="seg" id="dcolor"><button data-c="white" aria-pressed="' + (drillPick.color === "white") + '">As White</button><button data-c="black" aria-pressed="' + (drillPick.color === "black") + '">As Black</button></div>' +
     '<div class="pill-list" id="dfam"><button data-f="" aria-pressed="' + (!drillPick.family) + '">Any opening</button>' +
     top.map(function (f) { return '<button data-f="' + esc(f) + '" aria-pressed="' + (drillPick.family === f) + '">' + esc(f) + ' <span class="muted num">' + fams[f] + '</span></button>'; }).join("") + '</div>' +
     (mine ? '' : '<p class="muted small">You have no games as ' + drillPick.color + ' loaded yet, so the engine will choose your opponent’s moves.</p>') +
     '<button class="btn wide" id="dstart">Practise this opening</button></div>';
+  bindCoursesCard();
   if ($("#pstart")) $("#pstart").onclick = startPuzzles;
   $("#dcolor").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.color = b.dataset.c; drillPick.family = ""; renderTrain(); } };
   $("#dfam").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.family = b.dataset.f; renderTrain(); } };
@@ -2868,7 +3010,7 @@ async function puzzleMove(move) {
   var T = state.train, p = T.queue[T.idx], flip = p.g.color === "black";
   var uci = move.from + move.to + (move.promotion || ""), same = function (a, b) { return a.slice(0, 4) === b.slice(0, 4) && (a[4] || "q") === (b[4] || "q"); };
   T.t.chess.move(move); T.last = move; T.status = "checking"; T.note = "";
-  renderPuzzle(); slidePiece(move.from, move.to, flip);
+  renderPuzzle(); slidePiece(move.from, move.to, flip); moveSound(move.san);
   var right = false, exact = same(uci, p.m.best), note = "Not that one. Try again.";
   if (exact || T.t.chess.in_checkmate()) right = true;
   else if (same(uci, T.playedUci)) note = "That’s the move you played in the game. Try another.";
@@ -2880,8 +3022,9 @@ async function puzzleMove(move) {
     } catch (e) { note = "Not the engine’s first choice. Try again."; }
   }
   if (state.train !== T) return;
-  if (right) { T.status = "right"; T.exact = exact; gradePuzzle(T.tries === 0); }
+  if (right) { T.status = "right"; T.exact = exact; gradePuzzle(T.tries === 0); sfx("right"); }
   else {
+    sfx("wrong");
     await sleep(350);
     if (state.train !== T || T.queue[T.idx] !== p) return;
     T.tries++; T.note = note; T.status = "ask"; T.last = null; T.t = { chess: new Chess(T.fen), sel: null };
@@ -2934,7 +3077,7 @@ async function drillOpponent() {
   }
   await sleep(250);
   if (state.train !== D) return;
-  D.seq.push(move.san); D.last = move; D.hint = ""; drillName(D);
+  D.seq.push(move.san); D.last = move; D.hint = ""; drillName(D); moveSound(move.san);
   if (c.game_over() || D.seq.length >= DRILL_MOVES * 2) { renderDrill(); slidePiece(move.from, move.to, D.color === "black"); await sleep(500); if (state.train === D) drillFinish(); return; }
   drillYourTurn(true);
 }
@@ -2950,7 +3093,7 @@ async function drillMove(move) {
   var D = state.train, c = D.t.chess, before = c.fen(), no = moveNo(before);
   var m = c.move(move); if (!m) return;
   var uci = m.from + m.to + (m.promotion || "");
-  D.seq.push(m.san); D.last = m; D.status = "checking"; renderDrill(); slidePiece(m.from, m.to, D.color === "black");
+  D.seq.push(m.san); D.last = m; D.status = "checking"; renderDrill(); slidePiece(m.from, m.to, D.color === "black"); moveSound(m.san);
   var base = await D.pre, fb = { san: m.san, no: no, verdict: "unknown", bestSan: "", base: base };
   if (state.train !== D) return;
   if (base && base.pv[0]) {
@@ -2968,6 +3111,7 @@ async function drillMove(move) {
   }
   D.fb = fb; D.log.push({ no: no, san: m.san, verdict: fb.verdict, bestSan: fb.bestSan });
   D.status = "feedback"; drillName(D); renderDrill();
+  if (fb.verdict === "best" || fb.verdict === "good") sfx("right"); else if (fb.verdict === "mistake") sfx("wrong");
 }
 function drillFinish() { var D = state.train; D.status = "done"; renderDrill(); }
 var VERDICT = {
@@ -3019,6 +3163,161 @@ function renderDrill() {
   if ($("#again")) $("#again").onclick = function () { startDrill(D.color, D.family); };
   if ($("#home")) $("#home").onclick = goBack;
   if (D.status === "you") bindBoard(function (sq) { boardTap(D.t, sq, drillMove, renderDrill); });
+}
+
+/* ---------- train: opening courses (learn with arrows, then repeat from memory) ---------- */
+var coursePick = { color: "w" };
+function lineKey(course, i) { return "c:" + course.id + ":" + i; }
+function lineState(course, i) {            // "new", "due" (learned, time to repeat) or "learned"
+  var pr = state.progress[lineKey(course, i)];
+  if (!pr) return "new";
+  return pr[0] < 1 || pr[1] <= nowSec() ? "due" : "learned";
+}
+function courseCounts(course) {
+  var c = { learned: 0, due: 0, total: course.lines.length };
+  course.lines.forEach(function (l, i) { var s = lineState(course, i); if (s !== "new") c.learned++; if (s === "due") c.due++; });
+  return c;
+}
+function coursesCard() {
+  var list = COURSES.filter(function (c) { return c.color === coursePick.color; });
+  return '<div class="card"><h2>Opening courses</h2><p>Learn an opening line by line: first with arrows showing every move, then again from memory.</p>' +
+    '<div class="seg" id="ccolor"><button data-c="w" aria-pressed="' + (coursePick.color === "w") + '">For White</button><button data-c="b" aria-pressed="' + (coursePick.color === "b") + '">For Black</button></div>' +
+    '<ul class="rows" id="clist">' + list.map(function (c) {
+      var k = courseCounts(c);
+      return '<li><button class="row" data-id="' + c.id + '"><div class="row-top"><span class="name">' + esc(c.name) + '</span><span class="val">' + k.learned + '/' + k.total + '</span></div>' +
+        '<div class="bar"><i style="width:' + k.learned / k.total * 100 + '%"></i></div>' +
+        '<div class="small muted">' + (k.due ? plural(k.due, "line") + ' to repeat now' : k.learned === k.total ? 'All lines learned' : plural(k.total - k.learned, "line") + ' still to learn') + '</div></button></li>';
+    }).join("") + '</ul></div>';
+}
+function bindCoursesCard() {
+  $("#ccolor").onclick = function (e) { var b = e.target.closest("button"); if (b) { coursePick.color = b.dataset.c; renderTrain(); } };
+  $("#clist").onclick = function (e) { var b = e.target.closest("button"); if (b) openCourse(b.dataset.id); };
+}
+function openCourse(id) {
+  var course = COURSES.filter(function (c) { return c.id === id; })[0]; if (!course) return;
+  state.train = { mode: "courseHome", course: course }; render(); window.scrollTo(0, 0);
+}
+function nextLine(course) {                // what to do next: repeat a due line first, otherwise the first new one
+  for (var i = 0; i < course.lines.length; i++) if (lineState(course, i) === "due") return i;
+  for (i = 0; i < course.lines.length; i++) if (lineState(course, i) === "new") return i;
+  return -1;
+}
+function renderCourseHome() {
+  var T = state.train, c = T.course, next = nextLine(c), now = nowSec();
+  view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Train</button><h1 style="margin-top:2px">' + esc(c.name) + '</h1>' +
+    '<div class="muted">You play ' + (c.color === "w" ? "White" : "Black") + '. ' + esc(c.about) + '</div></div></div>' +
+    (next >= 0 ? '<button class="btn wide" id="cont">' + (lineState(c, next) === "due" ? "Repeat: " : "Learn: ") + esc(c.lines[next].n) + '</button>'
+      : '<p class="note">Every line here is learned. They will come back for a repeat one by one; you can also tap any line to practise it now.</p>') +
+    '<h2>Lines</h2><ul class="rows" id="lines">' + c.lines.map(function (l, i) {
+      var s = lineState(c, i), pr = state.progress[lineKey(c, i)], label;
+      if (s === "new") label = "New";
+      else if (s === "due") label = "Repeat now";
+      else { var days = Math.max(1, Math.round((pr[1] - now) / 86400)); label = "Learned, repeat in " + plural(days, "day"); }
+      return '<li><button class="row" data-i="' + i + '"><div class="row-top"><span class="name">' + (i + 1) + '. ' + esc(l.n) + '</span>' +
+        '<span class="small" style="white-space:nowrap;color:var(--' + (s === "learned" ? "good" : s === "due" ? "warn" : "muted") + ')">' + label + '</span></div>' +
+        '<div class="small muted">' + plural(Math.ceil(l.m.split(" ").length / 2), "move") + '</div></button></li>';
+    }).join("") + '</ul>';
+  $("#back").onclick = goBack;
+  if ($("#cont")) $("#cont").onclick = function () { startLine(c, next); };
+  $("#lines").onclick = function (e) { var b = e.target.closest("button"); if (b) startLine(c, +b.dataset.i); };
+}
+function startLine(course, i) {
+  var line = course.lines[i], ch = new Chess(), moves = [];
+  line.m.split(" ").forEach(function (san) { var m = ch.move(san, { sloppy: true }); if (m) moves.push(m); });
+  var known = lineState(course, i) !== "new";       // a line you already learned goes straight to the memory test
+  state.train = { mode: "course", course: course, index: i, line: line, moves: moves, stage: known ? "test" : "learn", review: known };
+  runStage(); window.scrollTo(0, 0);
+}
+function runStage() {
+  var L = state.train;
+  L.t = { chess: new Chess(), sel: null }; L.step = 0; L.mistakes = 0; L.hint = false; L.note = ""; L.last = null; L.status = "play";
+  render();
+  courseOpponent();
+}
+function myTurn(L) { return (L.step % 2 === 0) === (L.course.color === "w"); }
+async function courseOpponent() {          // play the other side's moves until it is your turn again
+  var L = state.train;
+  while (L.step < L.moves.length && !myTurn(L)) {
+    L.status = "opp"; renderCourse();
+    await sleep(L.step === 0 ? 450 : 380);
+    if (state.train !== L) return;
+    var m = L.moves[L.step];
+    L.t.chess.move(m); L.last = m; L.step++;
+    renderCourse(); slidePiece(m.from, m.to, L.course.color === "b"); moveSound(m.san);
+    await sleep(120);
+    if (state.train !== L) return;
+  }
+  if (L.step >= L.moves.length) return stageFinished();
+  L.status = "play"; L.t.sel = null; renderCourse();
+}
+function courseMove(move) {
+  var L = state.train, want = L.moves[L.step];
+  if (move.from === want.from && move.to === want.to) {
+    L.t.chess.move(want); L.last = want; L.step++; L.hint = false; L.note = ""; L.status = "wait";
+    renderCourse(); slidePiece(want.from, want.to, L.course.color === "b"); moveSound(want.san);
+    if (L.step >= L.moves.length) { setTimeout(function () { if (state.train === L) stageFinished(); }, 450); return; }
+    courseOpponent();
+  } else {
+    sfx("wrong");
+    if (L.stage === "learn") L.note = "Follow the arrow.";
+    else { if (!L.hint) L.mistakes++; L.hint = true; L.note = "Not that move. The arrow shows the right one."; }
+    L.t.sel = null; renderCourse();
+  }
+}
+function stageFinished() {
+  var L = state.train, key = lineKey(L.course, L.index), pr = state.progress[key];
+  if (L.stage === "learn") { L.status = "learned-with-help"; sfx("right"); }
+  else if (L.mistakes === 0) {
+    var box = Math.min(TRAIN_DAYS.length, (pr ? pr[0] : 0) + 1);
+    state.progress[key] = [box, nowSec() + TRAIN_DAYS[box - 1] * 86400]; saveProgress();
+    L.status = "done"; L.days = TRAIN_DAYS[box - 1]; sfx("done");
+  } else {
+    if (pr) { state.progress[key] = [0, nowSec()]; saveProgress(); }     // a line you knew and forgot is due again
+    L.status = "retry";
+  }
+  renderCourse();
+}
+function renderCourse() {
+  var L = state.train, c = L.course, flip = c.color === "b", chess = L.t.chess, o = { tints: {} }, fb;
+  if (L.last) o.tints[L.last.from] = o.tints[L.last.to] = TINT.last;
+  var mine = Math.ceil(L.moves.length / 2), doneMine = c.color === "w" ? Math.ceil(L.step / 2) : Math.floor(L.step / 2);
+  if (L.status === "play") {
+    var want = L.moves[L.step];
+    o = tapMarks(L.t, o);
+    if (L.stage === "learn" || L.hint) o.arrow = { from: want.from, to: want.to };
+    fb = '<div class="verdict' + (L.note ? " bad" : "") + '">' + (L.note ? esc(L.note) : L.stage === "learn" ? "Play the move the arrow shows" : "Your move, from memory") + '</div>' +
+      '<p class="muted small" style="margin-top:6px">Your move ' + (doneMine + 1) + ' of ' + mine + '. Tap the piece, then the square.</p>' +
+      (L.stage === "learn" ? '<p class="why-text">' + esc(L.line.idea) + '</p>' : '');
+  } else if (L.status === "wait") {
+    fb = '<div class="verdict">&nbsp;</div>';
+  } else if (L.status === "opp") {
+    fb = '<div class="verdict">' + (L.step === 0 && c.color === "b" ? "White starts…" : "Your opponent replies…") + '</div>' +
+      (L.stage === "learn" ? '<p class="why-text" style="margin-top:6px">' + esc(L.line.idea) + '</p>' : '');
+  } else if (L.status === "learned-with-help") {
+    fb = '<div class="verdict good">That’s the line</div><p style="margin-top:6px">Now play the same moves again, this time with no arrows.</p>' +
+      '<div class="btn-row"><button class="btn" id="test">Play it from memory</button><button class="btn quiet" id="relearn">Show me again</button></div>';
+  } else if (L.status === "retry") {
+    fb = '<div class="verdict meh">Almost</div><p style="margin-top:6px">You needed the arrow ' + (L.mistakes === 1 ? "once" : L.mistakes + " times") + '. Play it once more to lock it in.</p>' +
+      '<div class="btn-row"><button class="btn" id="test">Try again from memory</button><button class="btn quiet" id="relearn">Show me the arrows</button></div>';
+  } else {
+    var next = nextLine(c);
+    fb = '<div class="verdict good">Line learned</div><p style="margin-top:6px">' + esc(L.line.idea) + '</p>' +
+      '<p class="muted small">It comes back for a repeat in ' + plural(L.days, "day") + '.</p>' +
+      '<div class="btn-row">' + (next >= 0 ? '<button class="btn" id="nextline">' + (lineState(c, next) === "due" ? "Repeat" : "Learn") + ' the next line</button>' : '') +
+      '<button class="btn quiet" id="tocourse">Back to the course</button></div>';
+  }
+  var san = L.moves.slice(0, L.step).map(function (m, k) { return (k % 2 === 0 ? (k / 2 + 1) + ". " : "") + m.san; }).join(" ");
+  view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ ' + esc(c.name) + '</button><div class="who">' + esc(L.line.n) + '</div>' +
+    '<div class="small muted">' + (L.stage === "learn" ? "Step 1 of 2: learn it with arrows" : L.review ? "Repeat from memory" : "Step 2 of 2: from memory") + '</div></div></div>' +
+    '<div class="board-wrap">' + boardSvg(chess.fen(), flip, o) + '</div>' +
+    '<div class="feedback">' + fb + '</div>' +
+    (san && (L.stage === "learn" || L.status === "done") ? '<p class="small muted num" style="font-size:15px">' + esc(san) + '</p>' : '');
+  $("#back").onclick = goBack;
+  if ($("#test")) $("#test").onclick = function () { L.stage = "test"; runStage(); };
+  if ($("#relearn")) $("#relearn").onclick = function () { L.stage = "learn"; runStage(); };
+  if ($("#nextline")) $("#nextline").onclick = function () { startLine(c, nextLine(c)); };
+  if ($("#tocourse")) $("#tocourse").onclick = goBack;
+  if (L.status === "play") bindBoard(function (sq) { boardTap(L.t, sq, courseMove, renderCourse); });
 }
 
 /* ---------- openings ---------- */
@@ -3157,6 +3456,8 @@ function renderStats() {
   else if (left) html += (batch.error ? '<div class="note err">' + esc(batch.error) + '</div>' : '') + '<button class="btn wide" id="bgo">Analyse ' + Math.min(10, left) + ' more ' + (Math.min(10, left) === 1 ? "game" : "games") + '</button>';
   html += '<h2>Settings</h2><p class="small muted">Analysis depth. Deeper is more accurate but slower.</p><div class="seg" id="speed">' +
     [["fast", "Fast"], ["normal", "Normal"], ["deep", "Deep"]].map(function (s) { return '<button data-s="' + s[0] + '" aria-pressed="' + (state.speed === s[0]) + '">' + s[1] + '</button>'; }).join("") + '</div>' +
+    '<p class="small muted">Sounds for moves, captures and right or wrong answers.</p><div class="seg" id="sound">' +
+    '<button data-v="1" aria-pressed="' + !!state.sound + '">Sound on</button><button data-v="0" aria-pressed="' + !state.sound + '">Sound off</button></div>' +
     (engineKind === "backup" ? '<div class="note">Running on the backup engine, which is less accurate. Put the two stockfish-19-lite-single files in the same folder as this page for the full engine.</div>' : '') +
     '<p class="small muted">' + (cloud.ok() ? 'Sync is on: your analyses and training progress are saved to your Telegram account and follow you to your other devices.'
       : 'Sync is off here. Open the app inside Telegram to share your analyses and training progress between devices.') + '</p>' +
@@ -3164,6 +3465,7 @@ function renderStats() {
     '<p class="small muted" style="margin-top:18px">Games come from Chess.com’s public data. Analysis by Stockfish, free software under the GPL-3.0 licence, built for the web by the stockfish.js project.</p>';
   view.innerHTML = html;
   $("#speed").onclick = function (e) { var b = e.target.closest("button"); if (b) { state.speed = b.dataset.s; store.set("speed", state.speed); cloud.pushSettings(); renderStats(); } };
+  $("#sound").onclick = function (e) { var b = e.target.closest("button"); if (b) { state.sound = b.dataset.v === "1"; store.set("sound", state.sound); renderStats(); if (state.sound) sfx("right"); } };
   $("#change").onclick = function () {
     var question = "Remove " + state.user + "’s games, analyses and training progress from this device?";
     var reset = function (yes) {
