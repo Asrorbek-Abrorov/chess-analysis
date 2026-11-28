@@ -103,6 +103,29 @@ svg.board.live [data-sq]{cursor:pointer}
 .pill-list{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .pill-list button{border:1px solid var(--line);background:var(--bg);border-radius:99px;padding:6px 12px;font-size:14px}
 .pill-list button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ccards{list-style:none;margin:0;padding:0}
+.ccard{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:0 0 12px}
+.ccard:active{border-color:var(--accent)}
+.ccard-top{display:grid;grid-template-columns:104px 1fr;gap:12px;align-items:start}
+.thumb{border-radius:6px;overflow:hidden;line-height:0;box-shadow:0 0 0 1px var(--line)}
+.ccard-name{font:600 20px/1.15 var(--notation)}
+.side{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin:3px 0 5px}
+.side i{width:11px;height:11px;border-radius:3px;border:1.5px solid var(--ink);background:#FBF7EE}
+.side i.b{background:#22312D}
+.ccard-about{font-size:13.5px;line-height:1.35;color:var(--muted);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.meters{margin:12px 0 10px;display:grid;gap:7px}
+.meter{display:grid;grid-template-columns:76px 1fr 96px;gap:10px;align-items:center;font-size:12.5px;color:var(--muted)}
+.meter .hi{text-align:right}
+.meter .on{color:var(--ink);font-weight:600}
+.meter .track{position:relative;height:3px;border-radius:2px;background:var(--line)}
+.meter .track i{position:absolute;top:50%;width:11px;height:11px;margin:-5.5px 0 0 -5.5px;border-radius:50%;background:var(--warn)}
+.ccard-prog{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ccard-prog b{color:var(--ink);font-weight:600}
+.ccard .bar{margin-bottom:0}
+.subtabs{display:flex;gap:6px;margin:8px 0 14px;overflow-x:auto;scrollbar-width:none}
+.subtabs::-webkit-scrollbar{display:none}
+.subtabs button{white-space:nowrap;border:1px solid var(--line);border-radius:99px;padding:7px 14px;font-weight:500;color:var(--muted);background:var(--card)}
+.subtabs button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .log{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
 .log li{padding:5px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
 .log b{font-family:var(--notation);font-size:16px}
@@ -2459,7 +2482,7 @@ function moveSound(san) { sfx(/[+#]/.test(san) ? "check" : /x/.test(san) ? "capt
 
 /* ---------- the board ---------- */
 function sqXY(sq, flip) { var f = sq.charCodeAt(0) - 97, r = +sq[1] - 1; return flip ? [(7 - f) * 100, r * 100] : [f * 100, (7 - r) * 100]; }
-// o: {tints: {square: colour}, arrow: {from, to}, dots: [squares], live: true to accept taps}
+// o: {tints: {square: colour}, arrow: {from, to}, dots: [squares], live: true to accept taps, plain: true for no coordinates}
 function boardSvg(fen, flip, o) {
   o = o || {};
   var tints = o.tints || {}, s = '<svg class="board' + (o.live ? " live" : "") + '" viewBox="0 0 800 800" role="img" aria-label="Chess board">';
@@ -2468,6 +2491,7 @@ function boardSvg(fen, flip, o) {
     s += '<rect data-sq="' + sq + '" x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="' + (dark ? "var(--walnut)" : "var(--maple)") + '"/>';
     if (tints[sq]) s += '<rect pointer-events="none" x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="' + tints[sq] + '"/>';
     var edge = flip ? [7, 7] : [0, 0], ink = dark ? "var(--maple)" : "var(--walnut)";
+    if (o.plain) continue;
     if (f === edge[0]) s += '<text pointer-events="none" x="' + (xy[0] + 5) + '" y="' + (xy[1] + 20) + '" font-size="17" font-family="var(--ui)" fill="' + ink + '">' + (r + 1) + '</text>';
     if (r === edge[1]) s += '<text pointer-events="none" x="' + (xy[0] + 84) + '" y="' + (xy[1] + 94) + '" font-size="17" font-family="var(--ui)" fill="' + ink + '">' + "abcdefgh"[f] + '</text>';
   }
@@ -2538,9 +2562,10 @@ function evalBar(win, meWhite) {           // your winning chances as a bar besi
 
 /* ---------- opening courses ----------
    Each line is standard opening theory, 6 to 8 moves deep, ending on your own move.
-   color: the side you play. m: the moves. idea: what the line is about. */
+   color: the side you play. m: the moves. idea: what the line is about.
+   style: [positional 1 .. 5 tactical, defensive 1 .. 5 aggressive, simple 1 .. 5 heavy on theory]. key: the position shown on the card. */
 var COURSES = [
-  { id: "italian", name: "Italian Game", color: "w", about: "Fast development and pressure on f7. A good first opening with White.", lines: [
+  { id: "italian", style: [3, 3, 2], key: "e4 e5 Nf3 Nc6 Bc4", name: "Italian Game", color: "w", about: "Fast development and pressure on f7. A good first opening with White.", lines: [
     { n: "Giuoco Piano: break in the centre", m: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+ Bd2 Bxd2+ Nbxd2", idea: "c3 prepares d4. After the bishop check you block with Bd2 and keep a strong pawn centre." },
     { n: "Giuoco Pianissimo: the slow build-up", m: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3", idea: "You keep the centre closed with d3, castle, and tuck the bishop on b3 before pushing d4 later." },
     { n: "Two Knights: the Ng5 attack", m: "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Be2", idea: "Ng5 hits f7 at once. Black gives a pawn for activity; you take it and retreat the bishop safely." },
@@ -2548,7 +2573,24 @@ var COURSES = [
     { n: "Two Knights: quiet d3", m: "e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7 O-O O-O Re1 d6 c3", idea: "No early fireworks: you defend e4 with d3, castle and prepare d4 with c3 and Re1." },
     { n: "Evans Gambit", m: "e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5 d4 exd4 O-O", idea: "You give the b-pawn to win time for c3 and d4, then castle with a big lead in development." }
   ] },
-  { id: "ruy", name: "Ruy Lopez", color: "w", about: "Long-term pressure on e5 through the knight on c6. The classic 1.e4 e5 opening.", lines: [
+  { id: "bishop", style: [5, 5, 3], key: "e4 e5 Bc4", name: "Bishop’s Opening", color: "w", about: "Aim at f7 on move two and keep your options open: the Urusov Gambit, a quiet d3 setup, or Vienna-style attacks.", lines: [
+    { n: "Urusov Gambit: accepted", m: "e4 e5 Bc4 Nf6 d4 exd4 Nf3 Nxe4 Qxd4 Nf6 Nc3 Be7 Bg5 c6 O-O-O", idea: "You give a pawn to get every piece out with tempo. Queen in the centre, bishops aimed at the king, and castling long brings a rook to the d-file at once." },
+    { n: "Urusov Gambit: ...Nc6", m: "e4 e5 Bc4 Nf6 d4 exd4 Nf3 Nc6 e5 d5 Bb5 Ne4 Nxd4 Bd7 Bxc6", idea: "If Black develops instead of grabbing e4, push e5. After ...d5 your bishop pins the knight and you win the d4 pawn back." },
+    { n: "Urusov Gambit: ...Bc5", m: "e4 e5 Bc4 Nf6 d4 exd4 Nf3 Bc5 e5 d5 exf6 dxc4 Qe2+ Be6 fxg7", idea: "e5 hits the knight. In the wild trade that follows, the check on e2 and the pawn landing on g7 tear open Black’s kingside." },
+    { n: "Urusov Gambit: ...d5", m: "e4 e5 Bc4 Nf6 d4 exd4 Nf3 d5 exd5 Bb4+ c3 Qe7+ Be2 dxc3 Nxc3", idea: "Black returns the pawn to free himself. You block the checks calmly and come out with easy development and an open game." },
+    { n: "Urusov Gambit: declined with ...d6", m: "e4 e5 Bc4 Nf6 d4 exd4 Nf3 d6 Nxd4 Be7 Nc3 O-O O-O Nc6 Re1", idea: "If Black plays it safe, simply take back on d4. You get the freer position with more space in the centre." },
+    { n: "Quiet d3: against ...c6 and ...d5", m: "e4 e5 Bc4 Nf6 d3 c6 Nf3 d5 Bb3 Bd6 Nc3 dxe4 Ng5 O-O Ncxe4", idea: "When Black builds a pawn centre, step back to b3 and attack it. Ng5 wins time on f7 before you recapture on e4." },
+    { n: "Quiet d3: against ...Bc5", m: "e4 e5 Bc4 Nf6 d3 Bc5 Nf3 d6 c3 Nc6 O-O O-O Re1 a6 Bb3", idea: "A slow build-up: c3, castle, Re1 and Bb3. You are ready to push d4 at the right moment." },
+    { n: "Quiet d3: against ...Be7", m: "e4 e5 Bc4 Nf6 d3 Nc6 Nf3 Be7 O-O O-O Bb3 d6 c3 Na5 Bc2", idea: "Keep your bishop: when the knight chases it from b3, drop back to c2, where it supports a later d4." },
+    { n: "Against the copycat 2...Bc5", m: "e4 e5 Bc4 Bc5 c3 Nf6 d3 O-O Nf3 d6 O-O Bb6 Nbd2 c6 Bb3", idea: "c3 takes d4 away from Black and prepares your own d4. Develop the knight via d2 so it can head for f1 and g3." },
+    { n: "Against 2...Nc6: Vienna setup", m: "e4 e5 Bc4 Nc6 Nc3 Nf6 d3 Na5 Nge2 Nxc4 dxc4 Bc5 O-O d6 Qd3", idea: "Black hunts your bishop, but the doubled c-pawns give you a firm grip on d5 and an open d-file." },
+    { n: "Frankenstein-Dracula", m: "e4 e5 Bc4 Nf6 Nc3 Nxe4 Qh5 Nd6 Bb3 Nc6 Nb5 g6 Qf3 f5 Qd5", idea: "If Black takes on e4, Qh5 threatens mate on f7. The knight jump to b5 and the queen on d5 renew the threats and aim at c7." },
+    { n: "Vienna style with f4", m: "e4 e5 Bc4 Nf6 Nc3 Nc6 d3 Bc5 f4 d6 Nf3 Bg4 Na4 Bb6 Nxb6", idea: "f4 opens the f-file for an attack. Black’s bishop on c5 stops you castling, so you remove it with Na4." },
+    { n: "Against the Calabrese 2...f5", m: "e4 e5 Bc4 f5 d3 Nf6 f4 d6 Nf3 fxe4 dxe4 Bg4 fxe5 Bxf3 Qxf3", idea: "Don’t take on f5. Support e4 with d3 and hit back with f4: Black’s king is the one that ends up exposed." },
+    { n: "Against 2...c6", m: "e4 e5 Bc4 c6 d4 d5 exd5 cxd5 Bb5+ Bd7 Bxd7+ Nxd7 dxe5 Nxe5 Ne2", idea: "Black wants ...d5 with tempo. Strike first with d4, trade bishops with check, and leave Black with an isolated d-pawn." },
+    { n: "Against 2...d6", m: "e4 e5 Bc4 d6 Nf3 Be7 d4 exd4 Nxd4 Nf6 Nc3 O-O O-O Nc6 Re1", idea: "Against the passive ...d6, open the centre with d4. Your pieces come out to natural squares with more room." }
+  ] },
+  { id: "ruy", style: [2, 3, 5], key: "e4 e5 Nf3 Nc6 Bb5", name: "Ruy Lopez", color: "w", about: "Long-term pressure on e5 through the knight on c6. The classic 1.e4 e5 opening.", lines: [
     { n: "Closed: the main line", m: "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3", idea: "You keep the bishop with Ba4 and Bb3, protect e4 with Re1, and play c3 to prepare d4." },
     { n: "Berlin Defence: the endgame", m: "e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6 Bxc6 dxc6 dxe5 Nf5 Qxd8+", idea: "Black takes e4; you open the centre with d4 and trade queens into an endgame where Black has lost castling." },
     { n: "Exchange Variation", m: "e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O f6 d4 exd4 Nxd4 c5 Nb3", idea: "You double Black’s pawns at once. With queens off, your healthy kingside majority can make a passed pawn." },
@@ -2556,14 +2598,14 @@ var COURSES = [
     { n: "Schliemann: calm d3", m: "e4 e5 Nf3 Nc6 Bb5 f5 d3 fxe4 dxe4 Nf6 O-O Bc5 Qd3 d6 Qc4", idea: "Against the wild ...f5 you simply support e4 with d3, castle, and aim the queen at the weakened diagonal." },
     { n: "Classical Defence", m: "e4 e5 Nf3 Nc6 Bb5 Bc5 O-O Nd4 Nxd4 Bxd4 c3 Bb6 d4 c6 Ba4", idea: "You trade the knight that jumps to d4, then gain time on the bishop with c3 and build the d4 centre." }
   ] },
-  { id: "london", name: "London System", color: "w", about: "The same solid setup against almost anything: Bf4, e3, c3, Nf3, Bd3.", lines: [
+  { id: "london", style: [1, 2, 1], key: "d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3", name: "London System", color: "w", about: "The same solid setup against almost anything: Bf4, e3, c3, Nf3, Bd3.", lines: [
     { n: "Against ...d5 and ...c5", m: "d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6 Bg3 O-O Bd3", idea: "Bishop out before e3, a c3-d4-e3 pawn triangle, and Bg3 so a trade on g3 opens the h-file for you." },
     { n: "Against the King’s Indian setup", m: "d4 Nf6 Bf4 g6 Nf3 Bg7 e3 O-O Be2 d6 h3 c5 c3 Nc6 O-O", idea: "h3 gives the bishop a home on h2. You keep the centre solid and let Black come to you." },
     { n: "Against a mirror ...Bf5", m: "d4 d5 Bf4 Bf5 e3 e6 c4 c6 Nc3 Nf6 Qb3 Qb6 c5 Qxb3 axb3", idea: "When Black copies you, switch to c4 and Qb3. After the queen trade your open a-file gives queenside pressure." },
     { n: "Against early ...Qb6", m: "d4 d5 Bf4 c5 e3 Nc6 c3 Qb6 Qb3 Qxb3 axb3 cxd4 exd4 Bf5 Nd2", idea: "Black attacks b2; you answer with Qb3. If the queens come off, the open a-file and your compact pawns give you a pleasant endgame." },
     { n: "Against ...e6 and ...Bd6", m: "d4 d5 Bf4 Nf6 e3 e6 Nf3 Bd6 Bg3 O-O Nbd2 c5 c3 Nc6 Bd3", idea: "Don’t trade on d6 yourself. Keep the tension with Bg3 and finish the usual setup." }
   ] },
-  { id: "qg", name: "Queen’s Gambit", color: "w", about: "You offer the c-pawn to pull Black’s d-pawn away from the centre.", lines: [
+  { id: "qg", style: [2, 3, 4], key: "d4 d5 c4", name: "Queen’s Gambit", color: "w", about: "You offer the c-pawn to pull Black’s d-pawn away from the centre.", lines: [
     { n: "Declined: the main setup", m: "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 Nbd7 Rc1 c6 Bd3", idea: "Pin the knight with Bg5, develop behind the pawns, and put the rook on the c-file before it opens." },
     { n: "Declined: Exchange Variation", m: "d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5 Be7 e3 O-O Bd3 Nbd7 Qc2", idea: "You fix the pawn structure early. Bd3 and Qc2 line up on h7 and prepare the minority attack with b4-b5." },
     { n: "Accepted: win the pawn back", m: "d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5 O-O a6 a4 Nc6 Qe2", idea: "Black can’t keep the pawn. You regain it with e3 and Bxc4, and a4 stops ...b5." },
@@ -2571,13 +2613,13 @@ var COURSES = [
     { n: "Slav Defence", m: "d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5 e3 e6 Bxc4 Bb4 O-O", idea: "a4 stops Black holding the pawn with ...b5. You recapture on c4 and castle with a slight space advantage." },
     { n: "Albin Countergambit", m: "d4 d5 c4 e5 dxe5 d4 Nf3 Nc6 g3 Be6 Nbd2 Qd7 Bg2 O-O-O O-O", idea: "Take the pawn but never play e3 early. The bishop on g2 and quick castling make Black’s d-pawn a target." }
   ] },
-  { id: "scotch", name: "Scotch Game", color: "w", about: "Open the centre on move three and play with free pieces.", lines: [
+  { id: "scotch", style: [4, 4, 2], key: "e4 e5 Nf3 Nc6 d4", name: "Scotch Game", color: "w", about: "Open the centre on move three and play with free pieces.", lines: [
     { n: "Classical: ...Bc5", m: "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5 Be3 Qf6 c3 Nge7 Bc4 O-O O-O", idea: "Be3 and c3 hold the knight on d4 against the pressure from c5 and f6. Then you finish development." },
     { n: "Mieses: ...Nf6", m: "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5 Qe7 Qe2 Nd5 c4", idea: "You trade knights and push e5. The queens face each other on the e-file, then c4 chases the knight." },
     { n: "Scotch Gambit", m: "e4 e5 Nf3 Nc6 d4 exd4 Bc4 Nf6 e5 d5 Bb5 Ne4 Nxd4 Bd7 Bxc6", idea: "You delay taking on d4 to develop fast. After ...d5 the bishop pins the knight and you win the pawn back." },
     { n: "Steinitz: ...Qh4", m: "e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Qh4 Nc3 Bb4 Be2 Qxe4 Nb5", idea: "Black’s early queen raid wins a pawn but loses time. Nb5 threatens a fork on c7 and Black’s king gets stuck." }
   ] },
-  { id: "sicilian", name: "Sicilian Defence", color: "b", about: "Fight for the centre from the side with ...c5. Black’s most ambitious answer to 1.e4.", lines: [
+  { id: "sicilian", style: [5, 5, 5], key: "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6", name: "Sicilian Defence", color: "b", about: "Fight for the centre from the side with ...c5. Black’s most ambitious answer to 1.e4.", lines: [
     { n: "Najdorf", m: "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3 Be6 f3 Be7", idea: "...a6 keeps White’s pieces off b5. Then ...e5 kicks the knight and you develop behind a solid pawn on d6." },
     { n: "Dragon", m: "e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6", idea: "The bishop on g7 breathes fire down the long diagonal. Castle quickly: White is coming with f3, Qd2 and h4." },
     { n: "Accelerated Dragon", m: "e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6 Nc3 Bg7 Be3 Nf6 Bc4 O-O Bb3 d6", idea: "You fianchetto before playing ...d6, keeping the option of ...d5 in one move if White is careless." },
@@ -2585,14 +2627,14 @@ var COURSES = [
     { n: "Against the Smith-Morra Gambit", m: "e4 c5 d4 cxd4 c3 dxc3 Nxc3 Nc6 Nf3 d6 Bc4 e6 O-O Nf6 Qe2 Be7", idea: "Take the pawn and build a small, solid centre with ...d6 and ...e6. Develop calmly and keep the extra pawn." },
     { n: "Against an early Bc4", m: "e4 c5 Bc4 e6 Nf3 Nc6 Nc3 a6 a4 Nf6 d3 d5 exd5 exd5 Ba2 Be7", idea: "...e6 blunts the bishop straight away, and ...d5 comes with gain of time." }
   ] },
-  { id: "french", name: "French Defence", color: "b", about: "A rock-solid pawn chain. You attack White’s centre with ...c5 and pressure d4.", lines: [
+  { id: "french", style: [2, 2, 3], key: "e4 e6 d4 d5", name: "French Defence", color: "b", about: "A rock-solid pawn chain. You attack White’s centre with ...c5 and pressure d4.", lines: [
     { n: "Advance Variation", m: "e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6 Be2 cxd4 cxd4 Nh6 Nc3 Nf5", idea: "Everything aims at d4: the pawn on c5, the knight on c6, the queen on b6, and the knight heading for f5." },
     { n: "Exchange Variation", m: "e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6 O-O O-O Bg5 Bg4 Nbd2 Nbd7", idea: "The position is symmetrical, so develop actively and copy sensibly. Your bad bishop is free here." },
     { n: "Winawer", m: "e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3 Ne7 Qg4 Qc7 Qxg7 Rg8", idea: "You give the bishop to wreck White’s queenside pawns. If the queen grabs g7, your rook and queen get open lines." },
     { n: "Classical: Steinitz", m: "e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5 Nf3 Nc6 Be3 cxd4 Nxd4 Bc5", idea: "The knight drops back to d7 to support ...c5. Then you pile up on d4 with knight and bishop." },
     { n: "Tarrasch", m: "e4 e6 d4 d5 Nd2 c5 exd5 exd5 Ngf3 Nc6 Bb5 Bd6 dxc5 Bxc5 O-O Ne7", idea: "You accept an isolated d-pawn in return for free, active pieces. ...Ne7 breaks the pin without doubling pawns." }
   ] },
-  { id: "caro", name: "Caro-Kann Defence", color: "b", about: "Like the French, but your light bishop gets out before you play ...e6.", lines: [
+  { id: "caro", style: [3, 1, 3], key: "e4 c6 d4 d5", name: "Caro-Kann Defence", color: "b", about: "Like the French, but your light bishop gets out before you play ...e6.", lines: [
     { n: "Advance Variation", m: "e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2 c5 Be3 cxd4 Nxd4 Ne7 O-O Nbc6", idea: "Bishop out to f5 first, then ...e6 and ...c5 to attack the base of White’s pawn chain." },
     { n: "Classical", m: "e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7 h5 Bh7", idea: "The bishop develops with tempo on the knight. ...h6 gives it a retreat when White pushes the h-pawn." },
     { n: "Exchange Variation", m: "e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3 Nf6 Bf4 Bg4 Qb3 Qd7 Nd2 e6", idea: "Develop the bishop to g4 before ...e6. ...Qd7 covers b7 and keeps everything protected." },
@@ -2600,7 +2642,7 @@ var COURSES = [
     { n: "Fantasy Variation (3.f3)", m: "e4 c6 d4 d5 f3 dxe4 fxe4 e5 Nf3 Bg4 Bc4 Nd7 O-O Ngf6 c3 Bd6", idea: "Punish f3 by striking back with ...e5 at once. White’s king is a little airy, so develop fast." },
     { n: "Two Knights", m: "e4 c6 Nc3 d5 Nf3 Bg4 h3 Bxf3 Qxf3 e6 d4 Nf6 Bd3 dxe4 Nxe4 Nxe4", idea: "You trade the bishop for the knight and set up with ...e6: a compact position with no weaknesses." }
   ] },
-  { id: "e5", name: "1.e4 e5 with Black", color: "b", about: "Meet 1.e4 with 1...e5 and know what to do against each of White’s main tries.", lines: [
+  { id: "e5", style: [3, 3, 3], key: "e4 e5 Nf3 Nc6", name: "1.e4 e5 with Black", color: "b", about: "Meet 1.e4 with 1...e5 and know what to do against each of White’s main tries.", lines: [
     { n: "Against the Italian", m: "e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O O-O Re1 a6 Bb3 Ba7", idea: "Mirror White’s calm development. ...a6 and ...Ba7 keep your bishop safe from d4 and b4 pushes." },
     { n: "Against the Ng5 attack", m: "e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5 Bb5+ c6 dxc6 bxc6 Be2 h6", idea: "Never recapture on d5 with the knight. ...Na5 hits the bishop, and you get quick development for the pawn." },
     { n: "Against the Ruy Lopez", m: "e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O", idea: "...a6 and ...b5 push the bishop back, ...Be7 and ...d6 hold e5, and you castle into a sound position." },
@@ -2608,7 +2650,7 @@ var COURSES = [
     { n: "Against the King’s Gambit", m: "e4 e5 f4 exf4 Nf3 g5 h4 g4 Ne5 Nf6 Bc4 d5 exd5 Bd6 d4 Nh5", idea: "Take the pawn and hold it with ...g5. When h4 comes, push past with ...g4, then develop with ...Nf6, ...d5 and ...Bd6, hitting the knight on e5." },
     { n: "Against the Vienna Gambit", m: "e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4 Nf3 Be7 d4 O-O Bd3 f5 exf6 Bxf6", idea: "Answer f4 with ...d5 in the centre. Your knight lands on e4 and ...f5 supports it." }
   ] },
-  { id: "kid", name: "King’s Indian Defence", color: "b", about: "Let White build a big centre, then attack it with ...e5 or ...c5 and play on the kingside.", lines: [
+  { id: "kid", style: [4, 5, 4], key: "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6", name: "King’s Indian Defence", color: "b", about: "Let White build a big centre, then attack it with ...e5 or ...c5 and play on the kingside.", lines: [
     { n: "Classical: main line", m: "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7", idea: "...e5 challenges the centre. When White closes it with d5, your knight goes to e7 and you prepare ...f5." },
     { n: "Classical: Exchange", m: "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 dxe5 dxe5 Qxd8 Rxd8", idea: "The queen trade is harmless. Your rook lands on d8 and the hole on d4 belongs to your pieces." },
     { n: "Sämisch", m: "d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3 c5 Nge2 Nc6 d5 Ne5", idea: "Against the f3 wall, strike with ...c5 at once. If White closes the centre with d5, your knight jumps to the fine e5 square." },
@@ -2616,7 +2658,7 @@ var COURSES = [
     { n: "Fianchetto Variation", m: "d4 Nf6 c4 g6 Nf3 Bg7 g3 O-O Bg2 d6 O-O Nbd7 Nc3 e5 e4 c6", idea: "Solid development with ...Nbd7 and ...e5. ...c6 controls d5 and gives your queen the c7 and b6 squares." },
     { n: "Against the London", m: "d4 Nf6 Bf4 g6 Nf3 Bg7 e3 O-O Be2 d6 h3 Nbd7 O-O Qe8 c4 e5", idea: "...Qe8 supports ...e5, which gains time by hitting the London bishop." }
   ] },
-  { id: "qgd", name: "Against 1.d4: Queen’s Gambit Declined", color: "b", about: "Hold the centre with ...d5 and ...e6. Solid, classical, and hard to break down.", lines: [
+  { id: "qgd", style: [1, 2, 3], key: "d4 d5 c4 e6 Nc3 Nf6", name: "Against 1.d4: Queen’s Gambit Declined", color: "b", about: "Hold the centre with ...d5 and ...e6. Solid, classical, and hard to break down.", lines: [
     { n: "Tartakower setup", m: "d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3 h6 Bh4 b6 cxd5 Nxd5", idea: "...h6 asks the bishop a question and ...b6 gives your own bishop a square. Recapturing with the knight trades pieces and frees your game." },
     { n: "Exchange Variation", m: "d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5 c6 e3 Be7 Bd3 O-O Qc2 Nbd7", idea: "...c6 makes d5 rock solid. Develop simply; later ...Re8 and ...Nf8 guard your king." },
     { n: "Against the London", m: "d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2 e6 Ngf3 Bd6 Bg3 O-O Bd3 b6", idea: "...c5 and ...Nc6 claim space, and ...Bd6 offers to trade White’s favourite bishop." },
@@ -2624,7 +2666,7 @@ var COURSES = [
     { n: "Against the Catalan", m: "d4 d5 c4 e6 Nf3 Nf6 g3 Be7 Bg2 O-O O-O dxc4 Qc2 a6 Qxc4 b5", idea: "Take on c4, and when White’s queen recaptures, ...a6 and ...b5 gain time and free your bishop for b7." },
     { n: "Against the Bf4 line", m: "d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7 Bf4 O-O e3 c5 dxc5 Bxc5 Qc2 Nc6", idea: "With no pin on your knight, strike with ...c5 at once and develop the knight to its best square." }
   ] },
-  { id: "scandi", name: "Scandinavian Defence", color: "b", about: "Challenge e4 on move one. Little theory, clear plans.", lines: [
+  { id: "scandi", style: [3, 3, 1], key: "e4 d5", name: "Scandinavian Defence", color: "b", about: "Challenge e4 on move one. Little theory, clear plans.", lines: [
     { n: "Main line: ...Qa5", m: "e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6 Bc4 Bf5 Bd2 e6 Qe2 Bb4", idea: "The queen sidesteps to a5. ...c6 gives it a way home, and the bishop gets out to f5 before ...e6." },
     { n: "Modern: ...Qd6", m: "e4 d5 exd5 Qxd5 Nc3 Qd6 d4 Nf6 Nf3 c6 Ne5 Nbd7 Nc4 Qc7 Qf3 Nb6", idea: "From d6 the queen watches the centre. When the knight chases it, c7 is a safe home." },
     { n: "The 2...Nf6 line", m: "e4 d5 exd5 Nf6 d4 Nxd5 Nf3 Bg4 Be2 e6 O-O Be7 c4 Nb6 Nc3 O-O", idea: "Recapture with the knight instead of the queen, so White gains no time attacking it. Then simple development." },
@@ -2923,24 +2965,32 @@ function renderTrain() {
   var top = Object.keys(fams).sort(function (a, b) { return fams[b] - fams[a]; }).slice(0, 6);
   if (drillPick.family && top.indexOf(drillPick.family) < 0) drillPick.family = "";
   var mine = state.games.filter(function (g) { return !g.local && g.color === drillPick.color; }).length;
-  view.innerHTML = '<h1>Train</h1>' + coursesCard() +
-    '<div class="card"><h2>Your blunders</h2>' +
+  var sub = state.trainTab || "courses";
+  var html = '<h1>Train</h1><div class="subtabs" id="subtabs">' +
+    [["courses", "Opening courses"], ["blunders", "Your blunders" + (q.due.length ? " (" + q.due.length + ")" : "")], ["opponents", "Real opponents"]]
+      .map(function (s) { return '<button data-s="' + s[0] + '" aria-pressed="' + (sub === s[0]) + '">' + s[1] + '</button>'; }).join("") + '</div>';
+  if (sub === "courses") html += coursesCard();
+  else if (sub === "blunders") html += '<div class="card"><h2>Your blunders</h2>' +
     (ready ? '<p>Each blunder from your analysed games becomes a position to solve: find the move you should have played.</p>' +
       '<p class="muted small">' + q.due.length + ' to repeat now, ' + q.fresh.length + ' new, ' + q.learned + ' learned.</p><button class="btn wide" id="pstart">Practise ' + plural(Math.min(PUZZLES_PER_SESSION, ready), "position") + '</button>'
-      : (q.learned || Object.keys(state.progress).length ? '<p class="muted">Nothing to repeat right now. Solved positions come back after a few days, and new ones appear when you analyse more games.</p>'
+      : (q.learned || Object.keys(state.progress).some(function (k) { return k.indexOf("c:") !== 0; }) ? '<p class="muted">Nothing to repeat right now. Solved positions come back after a few days, and new ones appear when you analyse more games.</p>'
         : '<p class="muted">Analyse a few games first (open one from Games, or use the button on the Stats tab). Your blunders will appear here as positions to solve.</p>')) +
-    '</div>' +
-    '<div class="card"><h2>Against your real opponents</h2><p>Play your own openings against the moves your Chess.com opponents really chose. Stockfish checks every move you make.</p>' +
+    '</div>';
+  else html += '<div class="card"><h2>Against your real opponents</h2><p>Play your own openings against the moves your Chess.com opponents really chose. Stockfish checks every move you make.</p>' +
     '<div class="seg" id="dcolor"><button data-c="white" aria-pressed="' + (drillPick.color === "white") + '">As White</button><button data-c="black" aria-pressed="' + (drillPick.color === "black") + '">As Black</button></div>' +
     '<div class="pill-list" id="dfam"><button data-f="" aria-pressed="' + (!drillPick.family) + '">Any opening</button>' +
     top.map(function (f) { return '<button data-f="' + esc(f) + '" aria-pressed="' + (drillPick.family === f) + '">' + esc(f) + ' <span class="muted num">' + fams[f] + '</span></button>'; }).join("") + '</div>' +
     (mine ? '' : '<p class="muted small">You have no games as ' + drillPick.color + ' loaded yet, so the engine will choose your opponent’s moves.</p>') +
     '<button class="btn wide" id="dstart">Practise this opening</button></div>';
-  bindCoursesCard();
+  view.innerHTML = html;
+  $("#subtabs").onclick = function (e) { var b = e.target.closest("button"); if (b) { state.trainTab = b.dataset.s; renderTrain(); window.scrollTo(0, 0); } };
+  if ($("#clist")) bindCoursesCard();
   if ($("#pstart")) $("#pstart").onclick = startPuzzles;
-  $("#dcolor").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.color = b.dataset.c; drillPick.family = ""; renderTrain(); } };
-  $("#dfam").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.family = b.dataset.f; renderTrain(); } };
-  $("#dstart").onclick = function () { startDrill(drillPick.color, drillPick.family); };
+  if ($("#dcolor")) {
+    $("#dcolor").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.color = b.dataset.c; drillPick.family = ""; renderTrain(); } };
+    $("#dfam").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.family = b.dataset.f; renderTrain(); } };
+    $("#dstart").onclick = function () { startDrill(drillPick.color, drillPick.family); };
+  }
 }
 
 /* ---------- train: your blunders ---------- */
@@ -3174,20 +3224,41 @@ function lineState(course, i) {            // "new", "due" (learned, time to rep
   return pr[0] < 1 || pr[1] <= nowSec() ? "due" : "learned";
 }
 function courseCounts(course) {
-  var c = { learned: 0, due: 0, total: course.lines.length };
-  course.lines.forEach(function (l, i) { var s = lineState(course, i); if (s !== "new") c.learned++; if (s === "due") c.due++; });
+  var c = { learned: 0, due: 0, mastered: 0, total: course.lines.length };
+  course.lines.forEach(function (l, i) {
+    var s = lineState(course, i), pr = state.progress[lineKey(course, i)];
+    if (s !== "new") c.learned++; if (s === "due") c.due++; if (pr && pr[0] >= 3) c.mastered++;        // mastered: repeated cleanly three times
+  });
   return c;
+}
+var METERS = [["Positional", "Tactical"], ["Defensive", "Aggressive"], ["Simple", "Theory-heavy"]];
+var thumbCache = {};
+function courseThumb(c) {                  // small picture of the opening's starting position, from your side of the board
+  if (!thumbCache[c.id]) {
+    var ch = new Chess(); c.key.split(" ").forEach(function (san) { ch.move(san, { sloppy: true }); });
+    thumbCache[c.id] = boardSvg(ch.fen(), c.color === "b", { plain: true });
+  }
+  return thumbCache[c.id];
+}
+function metersHtml(c) {
+  return '<div class="meters">' + METERS.map(function (m, k) {
+    var v = c.style[k];
+    return '<div class="meter"><span class="' + (v <= 2 ? "on" : "") + '">' + m[0] + '</span><span class="track"><i style="left:' + (v - 1) * 25 + '%"></i></span><span class="hi' + (v >= 4 ? " on" : "") + '">' + m[1] + '</span></div>';
+  }).join("") + '</div>';
 }
 function coursesCard() {
   var list = COURSES.filter(function (c) { return c.color === coursePick.color; });
-  return '<div class="card"><h2>Opening courses</h2><p>Learn an opening line by line: first with arrows showing every move, then again from memory.</p>' +
+  return '<p class="muted">Learn an opening line by line: first with arrows showing every move, then again from memory.</p>' +
     '<div class="seg" id="ccolor"><button data-c="w" aria-pressed="' + (coursePick.color === "w") + '">For White</button><button data-c="b" aria-pressed="' + (coursePick.color === "b") + '">For Black</button></div>' +
-    '<ul class="rows" id="clist">' + list.map(function (c) {
+    '<ul class="ccards" id="clist">' + list.map(function (c) {
       var k = courseCounts(c);
-      return '<li><button class="row" data-id="' + c.id + '"><div class="row-top"><span class="name">' + esc(c.name) + '</span><span class="val">' + k.learned + '/' + k.total + '</span></div>' +
-        '<div class="bar"><i style="width:' + k.learned / k.total * 100 + '%"></i></div>' +
-        '<div class="small muted">' + (k.due ? plural(k.due, "line") + ' to repeat now' : k.learned === k.total ? 'All lines learned' : plural(k.total - k.learned, "line") + ' still to learn') + '</div></button></li>';
-    }).join("") + '</ul></div>';
+      return '<li><button class="ccard" data-id="' + c.id + '"><div class="ccard-top"><div class="thumb">' + courseThumb(c) + '</div>' +
+        '<div><div class="ccard-name">' + esc(c.name) + '</div><div class="side"><i class="' + c.color + '"></i>' + (c.color === "w" ? "White" : "Black") + '</div>' +
+        '<div class="ccard-about">' + esc(c.about) + '</div></div></div>' + metersHtml(c) +
+        '<div class="ccard-prog"><span><b>' + k.learned + '/' + k.total + '</b> learned</span><span>' +
+        (k.due ? '<b>' + k.due + '</b> to repeat' : k.mastered ? '<b>' + k.mastered + '</b> mastered' : plural(k.total, "line") + ' total') + '</span></div>' +
+        '<div class="bar"><i style="width:' + k.learned / k.total * 100 + '%"></i></div></button></li>';
+    }).join("") + '</ul>';
 }
 function bindCoursesCard() {
   $("#ccolor").onclick = function (e) { var b = e.target.closest("button"); if (b) { coursePick.color = b.dataset.c; renderTrain(); } };
@@ -3205,7 +3276,7 @@ function nextLine(course) {                // what to do next: repeat a due line
 function renderCourseHome() {
   var T = state.train, c = T.course, next = nextLine(c), now = nowSec();
   view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Train</button><h1 style="margin-top:2px">' + esc(c.name) + '</h1>' +
-    '<div class="muted">You play ' + (c.color === "w" ? "White" : "Black") + '. ' + esc(c.about) + '</div></div></div>' +
+    '<div class="muted">You play ' + (c.color === "w" ? "White" : "Black") + '. ' + esc(c.about) + '</div></div></div>' + metersHtml(c) +
     (next >= 0 ? '<button class="btn wide" id="cont">' + (lineState(c, next) === "due" ? "Repeat: " : "Learn: ") + esc(c.lines[next].n) + '</button>'
       : '<p class="note">Every line here is learned. They will come back for a repeat one by one; you can also tap any line to practise it now.</p>') +
     '<h2>Lines</h2><ul class="rows" id="lines">' + c.lines.map(function (l, i) {
