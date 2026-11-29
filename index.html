@@ -162,6 +162,13 @@ svg.board.live:active{cursor:grabbing}
 .summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0}
 .summary>div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .summary .big{font:600 30px/1 var(--notation);font-variant-numeric:tabular-nums}
+.notes{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
+.notes li{position:relative;padding:10px 2px 10px 26px;border-bottom:1px solid var(--line);font-size:14.5px}
+.notes li::before{content:"";position:absolute;left:4px;top:15px;width:0;height:0;border:6px solid transparent}
+.notes li.up::before{border-bottom-color:var(--good);border-top-width:0;border-bottom-width:10px}
+.notes li.down::before{border-top-color:var(--bad);border-bottom-width:0;border-top-width:10px}
+.notes li.flat::before{width:12px;height:4px;border:0;background:var(--draw);top:19px;border-radius:2px}
+.notes li.info::before{width:8px;height:8px;border:0;background:var(--accent);top:17px;left:6px;border-radius:50%}
 .moments{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .moments button{display:block;width:100%;text-align:left;padding:11px 2px;border-bottom:1px solid var(--line)}
 .moments .mm{font:600 17px var(--notation)}
@@ -231,6 +238,7 @@ symbol circle.cut{fill:var(--cut);stroke:none}
   .cap-head .mv,.feedback .verdict{font-size:25px}
   .cap-body{min-height:124px}
   .cap-body .why,.why-text{font-size:16px}
+  .notes li{font-size:16px}
   .feedback{padding-top:0}
   .moves{font-size:18px}
   .nav button{height:52px}
@@ -3000,6 +3008,60 @@ function moveClass(sans, rep, i) {
   if (isBook(sans, i + 1)) return "book";
   return rep.kinds[i] === "s" ? "best" : "good";
 }
+/* Feedback on one game, measured against your own usual level (the average of your other analysed games).
+   Returns [tone, html] pairs; tone is "up" (better than usual), "down" (worse), "flat" (about the same) or "info". */
+function coachNotes(G) {
+  var g = G.meta, rep = G.report, notes = [];
+  var others = state.games.filter(function (x) { return x.a && x.id !== g.id && !x.local; });
+  var usual = function (key) { var v = others.map(function (x) { return x.a[key]; }).filter(function (n) { return n !== null && n !== undefined; }); return v.length >= 3 ? v.reduce(function (a, b) { return a + b; }, 0) / v.length : null; };
+  var tone = function (diff, margin) { return diff >= margin ? "up" : diff <= -margin ? "down" : "flat"; };
+  var pc = function (n) { return '<b class="num">' + Math.round(n) + '%</b>'; };
+  var base = usual("acc");
+  if (base === null) {
+    notes.push(["info", "Accuracy " + pc(rep.acc) + ". Once three or more of your games are analysed, I’ll compare every game with your usual level, phase by phase."]);
+  } else {
+    var t = tone(rep.acc - base, 5);
+    notes.push([t, (t === "up" ? "One of your better games: " : t === "down" ? "Below your usual level: " : "A typical game for you: ") + pc(rep.acc) + " accuracy against your usual " + pc(base) +
+      ' <span class="muted">(from your other ' + others.length + ' analysed games)</span>.']);
+    [["o", "opening"], ["m", "middlegame"], ["e", "endgame"]].forEach(function (p) {
+      var now = rep.ph[p[0]].acc, was = usual(p[0]); if (now === null || was === null) return;
+      var tp = tone(now - was, 6);
+      notes.push([tp, "You played the " + p[1] + (tp === "up" ? " better than usual: " : tp === "down" ? " worse than usual: " : " about as well as usual: ") + pc(now) + " against your normal " + pc(was) + "."]);
+    });
+    var ub = usual("b");
+    if (ub !== null) {
+      var tb = rep.blunder === 0 && ub >= 0.5 ? "up" : rep.blunder - ub >= 1 ? "down" : rep.blunder - ub <= -1 ? "up" : "flat";
+      notes.push([tb, (rep.blunder === 0 ? "No blunders at all" : plural(rep.blunder, "blunder")) + " in this game; you average " + ub.toFixed(1) + " a game."]);
+    }
+  }
+  // the turning point
+  var mineWhite = g.color === "white", peak = { w: -1, ply: 0 }, low = { w: 101, ply: 0 };
+  rep.wp.forEach(function (w, k) { if (k === 0) return; if (w > peak.w) peak = { w: w, ply: k }; if (w < low.w) low = { w: w, ply: k }; });
+  var moveAt = function (ply) { return Math.ceil(ply / 2); };
+  if (g.result !== "win" && peak.w >= 80) notes.push(["down", "You had a winning position around move " + moveAt(peak.ply) + " (about " + peak.w + "% to win) and " + (g.result === "loss" ? "lost" : "only drew") + " from there."]);
+  else if (g.result === "win" && low.w <= 20) notes.push(["up", "You were in serious trouble around move " + moveAt(low.ply) + " (about " + low.w + "% to win) and fought back to win."]);
+  if (rep.moments.length) {
+    var worst = rep.moments.slice().sort(function (a, b) { return b.drop - a.drop; })[0];
+    notes.push(["info", "Your costliest move was <b class=\"num\">" + esc(moveNo(G.fens[worst.ply]) + " " + G.sans[worst.ply]) + "</b>, a " + worst.kind + " in the " + PHASE_NAMES[rep.phases[worst.ply]].toLowerCase() + "." + (worst.why ? " " + esc(worst.why) : "")]);
+  }
+  // the clock
+  if (timeControl(g)) {
+    var blunders = rep.moments.filter(function (m) { return m.kind === "blunder"; });
+    var rushed = blunders.filter(function (m) { var c = clockAt(g, m.ply); return c && c.before / c.base < 0.2; }).length;
+    var quick = blunders.filter(function (m) { var c = clockAt(g, m.ply); return c && c.before / c.base >= 0.2 && c.spent < 3; }).length;
+    if (blunders.length && rushed * 2 >= blunders.length) notes.push(["down", (rushed === blunders.length ? (rushed === 1 ? "Your blunder" : "All " + rushed + " of your blunders") : rushed + " of your " + blunders.length + " blunders") + " came with less than a fifth of your time left. The clock, more than the chess, cost you here."]);
+    else if (quick) notes.push(["down", (quick === 1 ? "One blunder was" : quick + " blunders were") + " played in under 3 seconds with plenty of time on the clock. Slowing down on those moves would have caught " + (quick === 1 ? "it" : "them") + "."]);
+    if (g.code === "timeout") notes.push(["down", "You lost on time" + (rep.wp[rep.wp.length - 1] >= 60 ? " in a position you were winning." : ".")]);
+  }
+  // this opening in your other games
+  var same = state.games.filter(function (x) { return !x.local && x.id !== g.id && x.family === g.family && x.color === g.color; });
+  if (g.family !== "Unknown" && same.length >= 3) {
+    var wins = same.filter(function (x) { return x.result === "win"; }).length;
+    notes.push(["info", "You have played the " + esc(g.family) + " as " + g.color + " in " + same.length + " other games and won " + pct(wins, same.length) + " of them."]);
+  }
+  if (rep.moments.length) notes.push(["info", "The mistakes from this game are in your blunder trainer on the Train tab."]);
+  return notes;
+}
 function renderGame() {
   var G = state.game, g = G.meta, rep = G.report, n = G.sans.length, flip = g.color === "black";
   var i = G.ply - 1;                                             // index of the move that led to this position
@@ -3056,6 +3118,7 @@ function renderGame() {
     html += '<div class="summary"><div><div class="small muted">Your accuracy</div><div class="big">' + Math.round(rep.acc) + '%</div></div>' +
       '<div><div class="small muted">' + esc(g.opp) + '</div><div class="big">' + Math.round(rep.oppAcc) + '%</div></div></div>' +
       '<p class="small muted">' + plural(rep.blunder, "blunder") + ', ' + plural(rep.mistake, "mistake") + ' and ' + (rep.inaccuracy === 1 ? "1 inaccuracy" : rep.inaccuracy + " inaccuracies") + ' from you.</p>';
+    html += '<h2>Coach’s notes</h2><ul class="notes">' + coachNotes(G).map(function (n) { return '<li class="' + n[0] + '">' + n[1] + '</li>'; }).join("") + '</ul>';
     html += '<h2>Where it turned</h2>';
     html += rep.moments.length ? '<ul class="moments">' + rep.moments.map(function (m) {
       var c = clockAt(g, m.ply);
