@@ -25,6 +25,7 @@
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{height:100%}
+html{scrollbar-gutter:stable}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 15px/1.45 var(--ui);-webkit-text-size-adjust:100%;
   -webkit-tap-highlight-color:transparent;overscroll-behavior:none}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
@@ -134,12 +135,13 @@ svg.board.live:active{cursor:grabbing}
 .log{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
 .log li{padding:5px 0;border-top:1px solid var(--line);display:flex;justify-content:space-between;gap:10px}
 .log b{font-family:var(--notation);font-size:16px}
-.caption{min-height:74px;padding:10px 0 4px}
-.caption .mv{font:600 20px/1.2 var(--notation)}
+.cap-head{display:flex;justify-content:space-between;align-items:center;gap:10px;height:46px;overflow:hidden;white-space:nowrap}
+.cap-head .mv{font:600 20px/1.2 var(--notation);min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cap-body{min-height:136px;padding:2px 0 8px}
+.cap-body .why{font-size:14px;margin-top:4px}
+.cap-body .why b{font-family:var(--notation);font-size:16px;font-weight:600}
 .caption .mv .tag{font:600 13px var(--ui);margin-left:8px;padding:2px 8px;border-radius:99px;color:#fff;vertical-align:3px}
 .tag{color:#fff}
-.caption .why{font-size:14px;margin-top:4px}
-.caption .why b{font-family:var(--notation);font-size:16px;font-weight:600}
 .graph{position:relative;margin-top:4px;touch-action:none;cursor:ew-resize;user-select:none;-webkit-user-select:none}
 .graph svg{display:block;width:100%;height:84px;background:var(--card);border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0}
 .phases{display:flex;border:1px solid var(--line);border-radius:0 0 8px 8px;overflow:hidden;background:var(--card)}
@@ -220,14 +222,15 @@ symbol circle.cut{fill:var(--cut);stroke:none}
   .view.split{--bw:min(720px,calc(100vh - 150px));--gap:calc(var(--bw) + 36px);padding-left:var(--gap);min-height:calc(var(--bw) + 130px)}
   .view.split::after{content:"";display:block;clear:both}
   .view.split>.g-head{margin:0 0 14px calc(-1 * var(--gap))}
-  .view.split>.board-wrap{float:left;width:var(--bw);margin:0 0 0 calc(-1 * var(--gap));position:sticky;top:18px;border-radius:8px;overflow:hidden}
+  .view.split>.board-wrap{float:left;width:var(--bw);margin:0 0 0 calc(-1 * var(--gap));position:sticky;top:120px;border-radius:8px;overflow:hidden}
   .view.split .btn.wide{max-width:none}
   .g-head .who{font-size:24px}
   .evalbar{width:18px}
   .graph svg{height:116px}
-  .caption{padding-top:0}
-  .caption .mv,.feedback .verdict{font-size:25px}
-  .caption .why,.why-text{font-size:16px}
+  .cap-head{height:52px;margin-top:-8px}
+  .cap-head .mv,.feedback .verdict{font-size:25px}
+  .cap-body{min-height:124px}
+  .cap-body .why,.why-text{font-size:16px}
   .feedback{padding-top:0}
   .moves{font-size:18px}
   .nav button{height:52px}
@@ -2580,7 +2583,8 @@ function boardSvg(fen, flip, o) {
     }
   }
   if (o.badge && MOVE_CLASS[o.badge.kind]) {      // the emblem in the corner of the square a move landed on
-    var mc = MOVE_CLASS[o.badge.kind], q = sqXY(o.badge.sq, flip), bx = q[0] + 77, by = q[1] + 23;
+    // centred on the square's top right corner, pulled in just enough to stay on the board at the edges
+    var mc = MOVE_CLASS[o.badge.kind], q = sqXY(o.badge.sq, flip), bx = Math.min(q[0] + 96, 777), by = Math.max(q[1] + 4, 23);
     s += '<g pointer-events="none"><circle cx="' + bx + '" cy="' + by + '" r="20" fill="' + mc.c + '" stroke="#FBF7EE" stroke-width="3"/>';
     if (mc.t === "book") s += '<path d="M' + (bx - 11) + ' ' + (by - 7) + 'h9a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2h-9zM' + (bx + 11) + ' ' + (by - 7) + 'h-9a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h9z" fill="#FBF7EE"/>';
     else s += '<text x="' + bx + '" y="' + (by + (mc.t === "★" ? 9 : 8)) + '" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="' + (mc.t.length > 1 ? 21 : 25) + '" fill="#FBF7EE">' + mc.t + '</text>';
@@ -2841,6 +2845,13 @@ function render() {
   if (state.tab === "scout") return renderScout();
   renderGames();
 }
+// On a computer the board must not slide when the page scrolls: pin it exactly where it first appears.
+function pinBoard() {
+  var bw = $(".view.split > .board-wrap"), head = $(".view.split > .g-head");
+  if (!bw || !head || window.innerWidth < 900) return;
+  bw.style.top = (head.offsetTop + head.offsetHeight + 14) + "px";
+}
+window.addEventListener("resize", pinBoard);
 function goBack() {
   if (state.game) return closeGame();
   if (!state.train) return;
@@ -3005,20 +3016,22 @@ function renderGame() {
   var mine = i >= 0 && ((G.fens[i].split(" ")[1] === "w") === (g.color === "white"));
   var kind = rep && i >= 0 ? kindOf(rep, i) : "";
   var clk = i >= 0 ? clockAt(g, i) : null;
-  var clockHtml = clk ? '<span class="clock">' + clockText(clk.left) + ' left, ' + (clk.spent < 10 ? clk.spent.toFixed(1) : Math.round(clk.spent)) + ' s on this move</span>' : '';
-  var cap;
-  if (i < 0) cap = '<div class="mv">Starting position</div><div class="why muted">Step through the game with the arrows, swipe the board, or drag across the graph.</div>';
+  var clockHtml = clk ? '<span class="clock">' + clockText(clk.left) + ' left, ' + (clk.spent < 10 ? clk.spent.toFixed(1) : Math.round(clk.spent)) + ' s used</span>' : '';
+  // The title line and the graph/buttons under it never change size, so nothing jumps while you step through.
+  // The explanation, which varies in length, comes after them.
+  var title, body = "";
+  if (i < 0) { title = '<div class="mv">Starting position</div>'; body = '<div class="why muted">Step through the game with the arrows, swipe the board, or drag across the graph.</div>'; }
   else {
-    cap = '<div class="mv">' + esc(moveNo(G.fens[i]) + " " + G.sans[i]) + (kind ? KIND_SIGN[kind] : '') + (rep ? '<span class="tag" style="background:' + MOVE_CLASS[moveClass(G.sans, rep, i)].c + '">' + MOVE_CLASS[moveClass(G.sans, rep, i)].word + '</span>' : '') + '</div>';
+    var cls = rep ? moveClass(G.sans, rep, i) : "";
+    title = '<div class="mv">' + esc(moveNo(G.fens[i]) + " " + G.sans[i]) + (kind ? KIND_SIGN[kind] : '') + (cls ? '<span class="tag" style="background:' + MOVE_CLASS[cls].c + '">' + MOVE_CLASS[cls].word + '</span>' : '') + '</div>' + clockHtml;
     if (moment) {
-      cap += (moment.why ? '<div class="why-text">' + esc(moment.why) + '</div>' : '') +
+      body = (moment.why ? '<div class="why-text">' + esc(moment.why) + '</div>' : '') +
         '<div class="why">Better was <b>' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>. Your position went from <span class="num">' + moment.ev0 + '</span> to <span class="num">' + moment.ev1 + '</span>' +
         (moment.punish ? ' after <b>' + esc(moveNo(G.fens[i + 1]) + " " + moment.punish) + '</b>' : '') + '. ' +
         '<button class="link" id="toggle">' + (G.showBest ? 'Show what I played' : 'Show the better move') + '</button></div>';
     } else if (rep) {
-      cap += '<div class="why muted">' + (mine ? 'Your move' : esc(g.opp) + '’s move') + (kind === "inaccuracy" ? ', slightly inaccurate.' : '.') + ' You have a <span class="num">' + rep.wp[G.ply] + '%</span> chance to win here.</div>';
+      body = '<div class="why muted">' + (mine ? 'Your move' : esc(g.opp) + '’s move') + (kind === "inaccuracy" ? ', slightly inaccurate.' : '.') + ' You have a <span class="num">' + rep.wp[G.ply] + '%</span> chance to win here.</div>';
     }
-    if (clockHtml) cap += '<div style="margin-top:4px">' + clockHtml + '</div>';
   }
   var moveStrip = G.sans.map(function (san, k) {
     var kk = rep ? kindOf(rep, k) : "", white = G.fens[k].split(" ")[1] === "w";
@@ -3030,13 +3043,14 @@ function renderGame() {
     '<div class="small muted">' + esc(g.opening) + (g.end && !g.local ? ', ' + dateText(g.end) : '') + '</div></div>' +
     '<span class="badge ' + g.result + '">' + { win: "Won", draw: "Draw", loss: "Lost" }[g.result] + '</span></div>' +
     '<div class="board-wrap" id="bw">' + (rep ? evalBar(rep.wp[G.showBest && moment ? i : G.ply], g.color === "white") : '') + boardSvg(fen, flip, marks) + '</div>' +
-    '<div class="caption">' + cap + '</div>';
+    '<div class="caption cap-head">' + title + '</div>';
   if (rep) html += '<div class="graph" id="graph">' + graphSvg(rep, G.ply, n) + '</div>' + phaseBands(rep);
   else if (G.busy) html += '<p class="muted small">Checking every move with Stockfish…</p><div class="progress"><i id="pbar"></i></div>';
   else if (G.error) html += '<div class="note err">' + esc(G.error) + '</div><button class="btn wide" id="retry">Try again</button>';
   html += '<div class="nav"><button data-go="start" aria-label="First move">⏮</button><button data-go="prev" aria-label="Previous move">◀</button>' +
     '<button data-go="next" aria-label="Next move">▶</button><button data-go="end" aria-label="Last move">⏭</button></div>' +
     '<div class="moves" id="moves">' + moveStrip + '</div>' +
+    '<div class="cap-body">' + body + '</div>' +
     '<button class="btn quiet wide" id="tryit" style="margin:0 0 6px">Try your own moves from this position</button>';
   if (rep) {
     html += '<div class="summary"><div><div class="small muted">Your accuracy</div><div class="big">' + Math.round(rep.acc) + '%</div></div>' +
@@ -3053,7 +3067,7 @@ function renderGame() {
     html += '<button class="btn quiet wide" id="again">Analyse this game again</button>';
   }
   view.className = "view"; view.innerHTML = html;
-  view.className = "view split";        // on wide screens: board on the left, details on the right
+  view.className = "view split"; pinBoard();      // on wide screens: board on the left (pinned), details on the right
   var cur = $("#moves .cur"), strip = $("#moves");               // keep the current move in view without scrolling the page
   if (cur) strip.scrollLeft = cur.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + cur.clientWidth / 2;
   $("#back").onclick = closeGame;
@@ -3221,7 +3235,7 @@ function renderPuzzle() {
   view.className = "view"; view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Train</button><div class="who">Position ' + (T.idx + 1) + ' of ' + T.queue.length + '</div>' +
     '<div class="small muted">You played <b class="num">' + esc(no + " " + T.playedSan) + '</b> here against ' + esc(p.g.opp) + '. It was a ' + m.kind + '. Find a better move.</div></div></div>' +
     '<div class="board-wrap">' + boardSvg(board, flip, o) + '</div><div class="feedback">' + fb + '</div>';
-  view.className = "view split";        // on wide screens: board on the left, details on the right
+  view.className = "view split"; pinBoard();      // on wide screens: board on the left (pinned), details on the right
   $("#back").onclick = goBack;
   if ($("#show")) $("#show").onclick = function () { T.status = "shown"; gradePuzzle(false); renderPuzzle(); };
   if ($("#next")) $("#next").onclick = function () { T.idx++; if (T.idx >= T.queue.length) T.status = "done"; else loadPuzzle(); renderPuzzle(); window.scrollTo(0, 0); };
@@ -3375,7 +3389,7 @@ function renderDrill() {
   view.className = "view"; view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Train</button><div class="who">' + esc(D.name || "Opening practice") + '</div>' +
     '<div class="small muted">You are ' + (D.color === "white" ? "White" : "Black") + '. Move ' + c.fen().split(" ")[5] + ' of ' + DRILL_MOVES + '.</div></div></div>' +
     '<div class="board-wrap">' + boardSvg(c.fen(), flip, o) + '</div><div class="feedback">' + fb + '</div>';
-  view.className = "view split";        // on wide screens: board on the left, details on the right
+  view.className = "view split"; pinBoard();      // on wide screens: board on the left (pinned), details on the right
   $("#back").onclick = goBack;
   if ($("#cont")) $("#cont").onclick = function () { drillOpponent(); };
   if ($("#undo")) $("#undo").onclick = function () {
@@ -3565,7 +3579,7 @@ function renderCourse() {
     '<div class="board-wrap">' + boardSvg(chess.fen(), flip, o) + '</div>' +
     '<div class="feedback">' + fb + '</div>' +
     (san && (L.stage === "learn" || L.status === "done") ? '<p class="small muted num" style="font-size:15px">' + esc(san) + '</p>' : '');
-  view.className = "view split";        // on wide screens: board on the left, details on the right
+  view.className = "view split"; pinBoard();      // on wide screens: board on the left (pinned), details on the right
   $("#back").onclick = goBack;
   if ($("#test")) $("#test").onclick = function () { L.stage = "test"; runStage(); };
   if ($("#relearn")) $("#relearn").onclick = function () { L.stage = "learn"; runStage(); };
@@ -3594,7 +3608,7 @@ function startStreak(course) {
 function streakRound() {
   var S = state.train, n = S.lines.length, pick;
   do { pick = Math.floor(Math.random() * n); } while (n > 1 && pick === S.target);      // not the same line twice in a row
-  S.target = pick; S.t = { chess: new Chess(), sel: null }; S.seq = []; S.last = null; S.arrow = null; S.status = "opp"; S.wrong = "";
+  S.target = pick; S.t = { chess: new Chess(), sel: null }; S.seq = []; S.last = null; S.status = "opp"; S.wrong = ""; S.fixing = false; S.note = "";
   render(); window.scrollTo(0, 0);
   streakOpponent();
 }
@@ -3608,9 +3622,12 @@ function streakDone(S, cands) { return cands.some(function (i) { return S.lines[
 async function streakOpponent() {
   var S = state.train;
   while (!streakMine(S)) {
-    var cands = streakCands(S);
-    if (streakDone(S, cands)) return streakWon();
-    if (cands.indexOf(S.target) < 0) S.target = cands[Math.floor(Math.random() * cands.length)];
+    if (S.fixing) { if (S.seq.length >= S.lines[S.target].length) { S.status = "lost"; return renderStreak(); } }
+    else {
+      var cands = streakCands(S);
+      if (streakDone(S, cands)) return streakWon();
+      if (cands.indexOf(S.target) < 0) S.target = cands[Math.floor(Math.random() * cands.length)];
+    }
     S.status = "opp"; renderStreak();
     await sleep(S.seq.length === 0 ? 500 : 420);
     if (state.train !== S) return;
@@ -3620,6 +3637,7 @@ async function streakOpponent() {
     await sleep(120);
     if (state.train !== S) return;
   }
+  if (S.fixing) { S.status = S.seq.length >= S.lines[S.target].length ? "lost" : "fix"; S.t.sel = null; return renderStreak(); }
   if (streakDone(S, streakCands(S))) return streakWon();
   S.status = "play"; S.t.sel = null; renderStreak();
 }
@@ -3642,27 +3660,26 @@ function streakWon() {
   sfx("done"); renderStreak();
   setTimeout(function () { if (state.train === S && S.status === "won") streakRound(); }, 1700);
 }
-async function streakLost(move) {
+// A wrong move ends the streak. The rest of the line is then shown with arrows, and you play it yourself.
+function streakLost(move) {
   var S = state.train, cands = streakCands(S);
   if (cands.indexOf(S.target) < 0) S.target = cands[0];
-  S.wrong = move.san; S.ended = S.streak; S.streak = 0; S.status = "show"; S.t.sel = null;
-  sfx("wrong");
-  var moves = S.lines[S.target];
-  for (var k = S.seq.length; k < moves.length; k++) {         // play the rest of the line out, arrow first, then the move
-    S.arrow = { from: moves[k].from, to: moves[k].to }; renderStreak();
-    await sleep(k === S.seq.length ? 1500 : 950);
-    if (state.train !== S) return;
-    var m = S.t.chess.move(moves[k]); S.seq.push(m.san); S.last = m; S.arrow = null;
-    renderStreak(); slidePiece(m.from, m.to, S.course.color === "b"); moveSound(m.san);
-    await sleep(300);
-    if (state.train !== S) return;
-  }
-  S.status = "lost"; renderStreak();
+  S.wrong = move.san; S.ended = S.streak; S.streak = 0; S.fixing = true; S.status = "fix"; S.note = ""; S.t.sel = null;
+  sfx("wrong"); renderStreak();
+}
+function streakFixMove(move) {             // while fixing, only the move under the arrow is accepted
+  var S = state.train, want = S.lines[S.target][S.seq.length];
+  if (move.from !== want.from || move.to !== want.to) { sfx("wrong"); S.note = "Follow the arrow."; S.t.sel = null; return renderStreak(); }
+  var m = S.t.chess.move(want);
+  S.seq.push(m.san); S.last = m; S.note = ""; S.status = "wait";
+  renderStreak(); slidePiece(m.from, m.to, S.course.color === "b"); moveSound(m.san);
+  if (S.seq.length >= S.lines[S.target].length) setTimeout(function () { if (state.train === S) { S.status = "lost"; renderStreak(); } }, 450);
+  else streakOpponent();
 }
 function renderStreak() {
   var S = state.train, c = S.course, flip = c.color === "b", o = { tints: {} }, line = c.lines[S.target], fb;
   if (S.last) o.tints[S.last.from] = o.tints[S.last.to] = S.status === "won" ? TINT.good : TINT.last;
-  if (S.arrow) o.arrow = S.arrow;
+  var want = S.lines[S.target][S.seq.length];
   var counter = '<div class="streak"><div><div class="small muted">Streak</div><div class="streak-num' + (S.status === "won" ? " up" : "") + '">×' + S.streak + '</div></div>' +
     '<div style="text-align:right"><div class="small muted">Best</div><div class="streak-best">×' + S.best + '</div></div></div>';
   if (S.status === "play") {
@@ -3671,8 +3688,9 @@ function renderStreak() {
   } else if (S.status === "opp") fb = '<div class="verdict">' + (S.seq.length === 0 && c.color === "b" ? "White starts…" : S.seq.length === 0 ? "Get ready…" : "Your opponent replies…") + '</div>';
   else if (S.status === "wait") fb = '<div class="verdict">&nbsp;</div>';
   else if (S.status === "won") fb = '<div class="verdict good">+1</div><p style="margin-top:6px">' + esc(line.n) + '</p><p class="muted small">Next line coming…</p>';
-  else if (S.status === "show") {
-    fb = '<div class="verdict bad">Not ' + esc(S.wrong) + '</div><p style="margin-top:6px">This was <b>' + esc(line.n) + '</b>. Watch the right moves.</p><p class="why-text">' + esc(line.idea) + '</p>';
+  else if (S.status === "fix") {
+    o = tapMarks(S.t, o); o.arrow = { from: want.from, to: want.to };
+    fb = '<div class="verdict bad">' + (S.note ? esc(S.note) : 'Not ' + esc(S.wrong)) + '</div><p style="margin-top:6px">This was <b>' + esc(line.n) + '</b>. Play the moves the arrows show to see how the line goes.</p><p class="why-text">' + esc(line.idea) + '</p>';
   } else {
     fb = '<div class="verdict meh">Streak ended at ×' + S.ended + '</div><p style="margin-top:6px">The line was <b>' + esc(line.n) + '</b>.</p><p class="why-text">' + esc(line.idea) + '</p>' +
       '<div class="btn-row"><button class="btn" id="again">Start again</button><button class="btn quiet" id="tocourse">Back to the course</button></div>';
@@ -3680,11 +3698,12 @@ function renderStreak() {
   view.className = "view"; view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ ' + esc(c.name) + '</button><div class="who">Challenge</div>' +
     '<div class="small muted">Your opponent picks one of the ' + c.lines.length + ' lines at random. Every line you play right adds 1.</div></div></div>' +
     '<div class="board-wrap">' + boardSvg(S.t.chess.fen(), flip, o) + '</div>' + counter + '<div class="feedback">' + fb + '</div>';
-  view.className = "view split";        // on wide screens: board on the left, details on the right
+  view.className = "view split"; pinBoard();      // on wide screens: board on the left (pinned), details on the right
   $("#back").onclick = goBack;
   if ($("#again")) $("#again").onclick = streakRound;
   if ($("#tocourse")) $("#tocourse").onclick = goBack;
   if (S.status === "play") bindBoard(S.t, flip, streakMove);
+  if (S.status === "fix") bindBoard(S.t, flip, streakFixMove);
 }
 
 /* ---------- analysis board: move the pieces freely, the engine keeps score ---------- */
@@ -3787,7 +3806,7 @@ function renderAnalysis() {
     '<div class="moves" id="moves">' + (strip || '<span class="muted small" style="padding:5px 2px;font-family:var(--ui)">No moves yet.</span>') + '</div>' +
     '<div class="btn-row"><button class="btn quiet" id="aflip">Flip the board</button><button class="btn quiet" id="abest">' + (A.showBest ? "Hide" : "Show") + ' the best move</button></div>' +
     '<button class="btn quiet wide" id="anew">Clear the board to the starting position</button>';
-  view.className = "view split";        // on wide screens: board on the left, details on the right
+  view.className = "view split"; pinBoard();      // on wide screens: board on the left (pinned), details on the right
   var cur = $("#moves .cur"), stripEl = $("#moves");
   if (cur) stripEl.scrollLeft = cur.offsetLeft - stripEl.offsetLeft - stripEl.clientWidth / 2 + cur.clientWidth / 2;
   $("#back").onclick = goBack;
