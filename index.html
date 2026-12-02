@@ -60,6 +60,8 @@ textarea{width:100%;min-height:130px;font-size:13px;resize:vertical}
 .link{color:var(--accent);font-weight:500;text-decoration:underline;text-underline-offset:3px}
 .note{background:var(--card);border-left:3px solid var(--warn);padding:10px 12px;border-radius:0 8px 8px 0;margin:12px 0}
 .note.err{border-color:var(--bad)}
+.warnbar{position:fixed;left:12px;right:12px;top:12px;z-index:60;margin:0 auto;max-width:560px;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+.warnbar .link{margin-left:8px}
 
 /* games list */
 .toolbar{display:flex;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:6px}
@@ -2106,17 +2108,47 @@ applyTheme();
 /* ---------- storage on this device ---------- */
 var store = {
   get: function (key, fallback) { try { var v = localStorage.getItem("ca:" + key); return v === null ? fallback : JSON.parse(v); } catch (e) { return fallback; } },
+  // Returns true when the value was saved. When storage is full it forgets the oldest saved analyses and
+  // tries again. If that is still not enough, it puts those analyses back (nothing is lost for nothing),
+  // tells the user, and returns false so callers can react.
   set: function (key, value) {
-    try { localStorage.setItem("ca:" + key, JSON.stringify(value)); return true; }
-    catch (e) {          // storage full: forget the oldest saved analyses and try once more
-      try {
-        Object.keys(localStorage).filter(function (k) { return k.indexOf("ca:rep:") === 0; }).slice(0, 40).forEach(function (k) { localStorage.removeItem(k); });
-        localStorage.setItem("ca:" + key, JSON.stringify(value)); return true;
-      } catch (e2) { return false; }
+    var k = "ca:" + key, text = JSON.stringify(value), removed = [];
+    for (var round = 0; round < 4; round++) {
+      try { localStorage.setItem(k, text); return true; }
+      catch (e) {
+        var gone = round < 3 ? this.makeRoom(k) : [];
+        if (!gone.length) break;
+        removed = removed.concat(gone);
+      }
     }
+    removed.reverse().forEach(function (kv) { try { localStorage.setItem(kv[0], kv[1]); } catch (e) {} });     // newest first
+    storageWarning();
+    return false;
+  },
+  // Remove up to 40 saved analyses, those of the oldest games first (an analysis whose game is gone goes
+  // before all of them). The key being written is never removed. Returns what was removed: [[key, text], ...].
+  makeRoom: function (keep) {
+    var when = {}, keys, out = [];
+    try { state.games.forEach(function (g) { when["ca:rep:" + g.id] = g.end || 0; }); } catch (e) {}
+    try { keys = Object.keys(localStorage).filter(function (k) { return k.indexOf("ca:rep:") === 0 && k !== keep; }); } catch (e) { return out; }
+    keys.sort(function (a, b) { return (when[a] || 0) - (when[b] || 0); });
+    keys.slice(0, 40).forEach(function (k) { try { out.push([k, localStorage.getItem(k)]); localStorage.removeItem(k); } catch (e) {} });
+    return out;
   },
   del: function (key) { try { localStorage.removeItem("ca:" + key); } catch (e) {} }
 };
+// Shown once when something could not be saved, and it stays until dismissed.
+function storageWarning() {
+  try {
+    if (document.getElementById("warn")) return;
+    var box = document.createElement("div");
+    box.id = "warn"; box.className = "note err warnbar"; box.setAttribute("role", "alert");
+    box.innerHTML = 'This device has no space left for the app’s data, so the latest change was not saved. ' +
+      'Everything saved earlier is still here.<button class="link">OK</button>';
+    box.querySelector("button").onclick = function () { if (box.parentNode) box.parentNode.removeChild(box); };
+    document.body.appendChild(box);
+  } catch (e) {}
+}
 var state = {
   user: store.get("user", ""),
   games: store.get("games", []),          // newest first
@@ -2129,7 +2161,16 @@ var state = {
 if (store.get("v", 1) < DATA_VERSION) {   // older data has no clock times: fetch the months again
   state.archives.done = []; store.set("archives", state.archives); store.set("v", DATA_VERSION);
 }
-function saveGames() { store.set("games", state.games); }
+(function () {        // an older version could save the same game twice: keep one copy of each, with its analysis summary
+  var seen = {}, clean = [];
+  state.games.forEach(function (g) {
+    if (!g || !g.id) return;
+    if (seen[g.id]) { if (g.a && !seen[g.id].a) seen[g.id].a = g.a; return; }
+    seen[g.id] = g; clean.push(g);
+  });
+  if (clean.length !== state.games.length) { state.games = clean; store.set("games", clean); }
+})();
+function saveGames() { return store.set("games", state.games); }
 function gameById(id) { for (var i = 0; i < state.games.length; i++) if (state.games[i].id === id) return state.games[i]; return null; }
 
 /* ---------- helpers ---------- */
@@ -2203,8 +2244,23 @@ function gameFromApi(g, user) {
     opp: opp.username || "?", ur: me.rating || 0, or: opp.rating || 0, tc: g.time_class || "?", tcs: g.time_control || "",
     opening: names[0], family: names[1], pgn: movetext(g.pgn), clk: clockTimes(g.pgn) };
 }
-async function loadGames(user, older) {
+// Only one download runs at a time. Asking for the same thing while it is running (the load at start-up
+// and a tap on Refresh, say) gets the answer of the running one, so no game can be added twice.
+var loadingPromise = null, loadingKey = "";
+function loadGames(user, older) {
+  var key = user.toLowerCase() + (older ? "|older" : "");
+  if (loadingPromise && loadingKey === key) return loadingPromise;
+  var run = function () { return loadGamesNow(user, older); };
+  var p = loadingPromise ? loadingPromise.then(run, run) : run();
+  var done = function () { if (loadingPromise === p) { loadingPromise = null; loadingKey = ""; } };
+  loadingPromise = p; loadingKey = key;
+  p.then(done, done);
+  return p;
+}
+async function loadGamesNow(user, older) {
+  var mine = state.games;                  // if the list is replaced meanwhile (another username), this download is dropped
   var data = await getJSON(API + "/player/" + encodeURIComponent(user.toLowerCase()) + "/games/archives");
+  if (state.games !== mine) return 0;
   var all = data.archives || [], done = state.archives.done || [];
   var todo;
   if (older) todo = all.filter(function (u) { return done.indexOf(u) < 0; }).slice(-MONTHS_PER_LOAD);
@@ -2213,6 +2269,7 @@ async function loadGames(user, older) {
   var added = 0;
   for (var i = 0; i < todo.length; i++) {
     var month = await getJSON(todo[i]);
+    if (state.games !== mine) return 0;
     (month.games || []).forEach(function (raw) {
       var g = gameFromApi(raw, user); if (!g) return;
       if (!known[g.id]) { known[g.id] = g; state.games.push(g); added++; }
@@ -2222,7 +2279,9 @@ async function loadGames(user, older) {
   }
   state.games.sort(function (a, b) { return b.end - a.end; });
   state.archives = { all: all, done: done };
-  saveGames(); store.set("archives", state.archives);
+  // Remember which months are loaded only if the games themselves were saved. Otherwise the next start
+  // would believe it has those months and never fetch them again.
+  if (saveGames()) store.set("archives", state.archives);
   return added;
 }
 function hasOlder() { var a = state.archives; return (a.all || []).some(function (u) { return (a.done || []).indexOf(u) < 0; }); }
@@ -2248,16 +2307,35 @@ function Engine(backup) {
   }
   this.waiters = [];
   this.queue = Promise.resolve();
+  this.dead = false;        // true once this worker has crashed or stopped answering; it is never used again
+  this.started = false;
+  this.seq = 0;             // every request gets a number; only the request whose number is current may read the engine's lines
+  this.current = 0;
   this.worker.onmessage = function (e) { var line = String(e.data); self.waiters.slice().forEach(function (w) { w(line); }); };
-  this.failed = new Promise(function (_, reject) { self.worker.onerror = function () { reject(new UserError("The chess engine couldn’t load. Check your connection and try again.")); }; });
+  this.failed = new Promise(function (_, reject) {
+    self.worker.onerror = function () { var started = self.started; self.kill(); reject(engineError("The chess engine couldn’t load. Check your connection and try again.", started)); };
+  });
   this.failed.catch(function () {});
 }
+// gone: the engine was working and then died, so asking again on a new worker is worth it.
+function engineError(message, gone) { var e = new UserError(message); e.engineGone = !!gone; return e; }
+// This worker is finished. The next call to getEngine() starts a new one.
+Engine.prototype.kill = function () {
+  if (this.dead) return;
+  this.dead = true;
+  try { this.worker.terminate(); } catch (e) {}
+  if (engine === this) { engine = null; enginePromise = null; }
+};
 Engine.prototype.until = function (command, test, timeout) {
-  var self = this;
+  var self = this, id = ++this.seq;
+  if (this.dead) return Promise.reject(engineError("The chess engine stopped. Try again.", true));
+  this.current = id;
   var done = new Promise(function (resolve, reject) {
-    var timer = setTimeout(function () { off(); reject(new UserError("The chess engine isn’t responding. Reopen the app and try again.")); }, timeout);
-    function listener(line) { var out = test(line); if (out !== undefined) { off(); resolve(out); } }
-    function off() { clearTimeout(timer); self.waiters.splice(self.waiters.indexOf(listener), 1); }
+    // A request that gets no answer ends this worker. That way an answer that arrives late can never be
+    // read as the answer to the next request, which is about a different position.
+    var timer = setTimeout(function () { off(); var started = self.started; self.kill(); reject(engineError(started ? "The chess engine stopped responding. Try again." : "The chess engine couldn’t start. Check your connection and try again.", started)); }, timeout);
+    function listener(line) { if (self.current !== id) return; var out = test(line); if (out !== undefined) { off(); resolve(out); } }
+    function off() { clearTimeout(timer); var at = self.waiters.indexOf(listener); if (at >= 0) self.waiters.splice(at, 1); }
     self.waiters.push(listener);
   });
   this.worker.postMessage(command);
@@ -2267,6 +2345,7 @@ Engine.prototype.start = async function () {
   await this.until("uci", function (l) { return l === "uciok" ? true : undefined; }, 45000);
   this.worker.postMessage("setoption name Hash value 32");
   await this.until("isready", function (l) { return l === "readyok" ? true : undefined; }, 20000);
+  this.started = true;
 };
 // Returns {cp, mate, pv} from the side to move's point of view. Requests run one after another.
 // lines: how many of the best moves to look at (default 1). With more than one, the result also has
@@ -2334,7 +2413,7 @@ async function startEngine(backup) {
   try { await e.start(); return e; } catch (err) { try { e.worker.terminate(); } catch (x) {} throw err; }
 }
 var enginePromise = null;
-function getEngine() {
+function liveEngine() {                    // the running worker, starting one if there is none (or the last one died)
   if (!enginePromise) {
     enginePromise = startEngine(false).then(function (e) { engineKind = "main"; return e; }, function () {
       return startEngine(true).then(function (e) { engineKind = "backup"; return e; });
@@ -2342,6 +2421,21 @@ function getEngine() {
   }
   return enginePromise;
 }
+// Run one request. If the worker dies under it, start a new worker and ask once more.
+function engineTry(work) {
+  return liveEngine().then(work).catch(function (err) {
+    if (!err || !err.engineGone) throw err;
+    return liveEngine().then(work);
+  });
+}
+// What the rest of the app talks to. It outlives any one worker, so a caller in the middle of a long
+// analysis simply carries on after a restart.
+var engineFront = {
+  analyse: function (fen, ms, lines) { return engineTry(function (e) { return e.analyse(fen, ms, lines); }); },
+  newGame: function () { return engineTry(function (e) { return e.newGame(); }); },
+  play: function (fen, level) { return engineTry(function (e) { return e.play(fen, level); }); }
+};
+function getEngine() { return liveEngine().then(function () { return engineFront; }); }
 
 /* ---------- analysis ---------- */
 function winPct(s) {                       // winning chances (0-100) for whoever the score s belongs to
@@ -2461,6 +2555,26 @@ function exchange(g, sq, white) {
   g2[sq] = g[att[0]]; delete g2[att[0]];
   if (g[att[0]].t === "k" && attackers(g2, sq, !white).length) return 0;      // a king can't take a protected piece
   return Math.max(0, pieceWorth(target.t) - exchange(g2, sq, !white));
+}
+// The same question for the side to move in `fen`, but the first capture must be a legal move: a pinned
+// piece, or a side that has to answer a check, cannot take. Used where the answer is shown as a fact.
+function legalExchange(fen, sq) {
+  var g = gridOf(fen), target = g[sq]; if (!target) return 0;
+  var white = fen.split(" ")[1] === "w", best = 0;
+  new Chess(fen).moves({ verbose: true }).forEach(function (m) {
+    if (m.to !== sq || !m.captured || m.flags.indexOf("e") >= 0) return;
+    var g2 = {}; for (var k in g) g2[k] = g[k];
+    g2[sq] = g[m.from]; delete g2[m.from];
+    best = Math.max(best, pieceWorth(target.t) - exchange(g2, sq, !white));
+  });
+  return best;
+}
+// Does a move leave the piece it moved where it can be taken for less than it is worth? fenAfter is the
+// position after the move, with the other side to move. This is the "sacrifice" half of a brilliant move.
+function offersPiece(fenBefore, fenAfter, to) {
+  var p = gridOf(fenAfter)[to]; if (!p || p.t === "k" || pieceWorth(p.t) < 3) return false;
+  var was = gridOf(fenBefore)[to];
+  return legalExchange(fenAfter, to) - (was && was.w !== p.w ? pieceWorth(was.t) : 0) >= 2;
 }
 function between(a, b) {                    // the squares strictly between two squares on one line, or null if they don't share a line
   var p = fileRank(a), q = fileRank(b), df = q[0] - p[0], dr = q[1] - p[1];
@@ -2645,6 +2759,20 @@ function explain(fenBefore, playedUci, bestPv, replyPv, posBefore, posAfter, meW
   var r = explainCore(fenBefore, playedUci, bestPv, replyPv, posBefore, posAfter, meWhite, missedMate, bestSan);
   return typeof r === "string" ? { why: r, t: "" } : r;
 }
+// The plain sentence used when no tactic explains a move. before/after: your winning chances (0-100).
+// The words follow how much was lost, not only where the position ended up.
+function fallbackText(before, after) {
+  var lost = before - after;
+  if (before >= 65 && after < 35) return "This turns a winning position into a losing one.";
+  if (before >= 65) return after < 55 ? "This throws away your advantage."
+    : lost >= 10 ? "This gives back a good part of your advantage."
+    : "This lets a little of your advantage slip.";
+  if (before >= 35 && after < 35) return lost >= 10 ? "This turns a level position into a bad one." : "This tips a balanced position against you.";
+  if (before >= 35) return lost < 10 ? (after >= 45 ? "A small slip: the position stays about level." : "This gives your opponent a small edge.")
+    : after >= 50 ? "This gives up your edge."
+    : "This hands the advantage to your opponent.";
+  return lost >= 10 ? "This makes a difficult position worse." : "This makes a difficult position a little worse.";
+}
 function explainCore(fenBefore, playedUci, bestPv, replyPv, posBefore, posAfter, meWhite, missedMate, bestSan) {
   var sgn = meWhite ? 1 : -1, how = null, mo = null;
   var tryIt = function (f) { try { return f(); } catch (e) { return null; } };      // a tactic that can't be worked out is simply left out
@@ -2684,11 +2812,7 @@ function explainCore(fenBefore, playedUci, bestPv, replyPv, posBefore, posAfter,
     }
   }
   var before = meWhite ? winPct(posBefore) : 100 - winPct(posBefore), after = meWhite ? winPct(posAfter) : 100 - winPct(posAfter);
-  var text = before >= 65 && after < 35 ? "This turns a winning position into a losing one."
-    : before >= 65 ? "This throws away your advantage."
-    : before >= 35 && after < 35 ? "This turns a level position into a bad one."
-    : before >= 35 ? "This hands the advantage to your opponent."
-    : "This makes a difficult position worse.";
+  var text = fallbackText(before, after);
   // No material changes hands in the line, so look for the positional reason. Each one is a fact about the board.
   var extra = tryIt(function () {
     var c = new Chess(fenBefore), pm = c.move(uciToMove(playedUci)); if (!pm) return null;
@@ -2734,11 +2858,7 @@ async function analyseGame(g, onProgress, shouldStop) {
     return pos[k].mate !== null && pos[k].mate * s > 0 && !(pos[k + 1].mate !== null && pos[k + 1].mate * s > 0) && pos[k].pv[0] !== uciAt(k);
   };
   var retakes = function (k) { return k > 0 && /x/.test(rp.sans[k - 1]) && rp.moves[k - 1].to === rp.moves[k].to; };
-  var offers = function (k) {                          // does move k leave the piece it moved to be taken, for less than it is worth?
-    var gA = gridOf(rp.fens[k + 1]), to = rp.moves[k].to, p = gA[to]; if (!p || p.t === "k" || pieceWorth(p.t) < 3) return false;
-    var was = gridOf(rp.fens[k])[to];
-    return exchange(gA, to, !p.w) - (was && was.w !== p.w ? pieceWorth(was.t) : 0) >= 2;
-  };
+  var offers = function (k) { return offersPiece(rp.fens[k], rp.fens[k + 1], rp.moves[k].to); };
   await eng.newGame();
   // First pass: every position once. Known opening moves need less thought, and the time saved is spent below.
   var quick = Math.max(60, Math.round(ms / 3)), saved = 0;
@@ -2833,9 +2953,8 @@ function summaryOf(rep) {
     bo: rep.ph.o.blunder, bm: rep.ph.m.blunder, be: rep.ph.e.blunder };
 }
 function saveReport(g, rep) {
-  store.set("rep:" + g.id, rep);
-  g.a = summaryOf(rep);
-  saveGames();
+  // The summary on the game says "this game has a saved analysis", so it is only set when the analysis was saved.
+  if (store.set("rep:" + g.id, rep)) { g.a = summaryOf(rep); saveGames(); }
   cloud.pushReport(g, rep);
 }
 function analysedGames() {                 // [{g, rep}] for every game with a saved analysis
@@ -3311,6 +3430,14 @@ var COURSES = [
 /* ---------- navigation ---------- */
 var view = $("#view"), tabs = $("#tabs");
 try { new MutationObserver(afterRender).observe(view, { childList: true }); } catch (e) {}
+// Something changed in the background (new games arrived, analyses came from the cloud). Redraw the screen
+// only where that is safe: never over an open game or trainer, and never over a screen opened from the
+// games list (pasting a PGN), where typed text would be lost.
+function backgroundRedraw() {
+  if (fullScreen() || !state.user) return;
+  if (state.tab === "games") { if ($("#refresh")) renderGames(); }
+  else render();
+}
 function fullScreen() { return !!state.game || !!(state.train && state.train.mode !== "home"); }
 function setTab(tab) { if (tab !== state.tab) haptic("pick"); state.tab = tab; state.game = null; if (state.train) state.train.closed = true; state.train = null; render(); window.scrollTo(0, 0); }
 tabs.addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) setTab(b.dataset.tab); });
@@ -3370,7 +3497,7 @@ async function chooseUser(raw) {
     state.user = name; store.set("user", name); state.tab = "games";
     cloud.pushSettings();
     render();
-    cloud.syncReports().then(function (n) { if (n && !fullScreen()) render(); });
+    cloud.syncReports().then(function (n) { if (n) backgroundRedraw(); });
   } catch (e) { renderSetup(e.message || "Something went wrong."); if ($("#name")) $("#name").value = name; }
 }
 
@@ -3383,20 +3510,32 @@ function gameRow(g) {
     (g.a ? '<span class="g-acc">' + Math.round(g.a.acc) + '%<small>accuracy</small></span>' : '<span class="muted small">Analyse</span>') +
     '</button></li>';
 }
+var GAMES_PER_PAGE = 60;
 function renderGames(message) {
   var list = state.games.filter(function (g) { return !state.filter || (g.family === state.filter.family && g.color === state.filter.color); });
+  var shown = Math.max(GAMES_PER_PAGE, state.shown || 0);
   view.innerHTML =
     '<div class="toolbar"><h1>Your games</h1><button class="link" id="refresh">Refresh</button></div>' +
     (state.filter ? '<button class="chip" id="clear">' + esc(state.filter.family) + ' as ' + state.filter.color + ' ✕</button>' : '') +
     (message ? '<div class="note err">' + esc(message) + '</div>' : '') +
-    (list.length ? '<ul class="games">' + list.slice(0, 60).map(gameRow).join("") + '</ul>'
+    (list.length ? '<ul class="games">' + list.slice(0, shown).map(gameRow).join("") + '</ul>'
       : '<p class="muted">No games found for ' + esc(state.user) + ' in the months loaded so far.</p>') +
+    (list.length > shown ? '<button class="btn quiet wide" id="more">Show ' + Math.min(GAMES_PER_PAGE, list.length - shown) + ' more games <span class="muted num">(' + (list.length - shown) + ' not shown)</span></button>' : '') +
     (hasOlder() && !state.filter ? '<button class="btn quiet wide" id="older">Load older games</button>' : '') +
     '<button class="btn quiet wide" id="paste">Analyse a pasted PGN</button>' +
     '<button class="btn quiet wide" id="aboard">Open the analysis board</button>';
-  $("#refresh").onclick = async function () { this.textContent = "Loading…"; try { await loadGames(state.user, false); await cloud.syncReports(); renderGames(); } catch (e) { renderGames(e.message); } };
-  if ($("#clear")) $("#clear").onclick = function () { state.filter = null; renderGames(); };
-  if ($("#older")) $("#older").onclick = async function () { this.disabled = true; this.textContent = "Loading…"; try { await loadGames(state.user, true); await cloud.syncReports(); renderGames(); } catch (e) { renderGames(e.message); } };
+  // A download takes a while. If the user has gone to another screen meanwhile (opened a game, say), the
+  // button that started it is no longer on the page, and the list must not be drawn over that screen.
+  var reload = async function (btn, older) {
+    btn.disabled = true; btn.textContent = "Loading…";
+    var message;
+    try { await loadGames(state.user, older); await cloud.syncReports(); } catch (e) { message = e.message; }
+    if (view.contains(btn)) renderGames(message);
+  };
+  $("#refresh").onclick = function () { reload(this, false); };
+  if ($("#clear")) $("#clear").onclick = function () { state.filter = null; state.shown = 0; renderGames(); };
+  if ($("#more")) $("#more").onclick = function () { state.shown = shown + GAMES_PER_PAGE; renderGames(); };
+  if ($("#older")) $("#older").onclick = function () { reload(this, true); };
   $("#paste").onclick = renderPaste;
   $("#aboard").onclick = function () { openAnalysis(null); };
   var ul = $(".games");
@@ -4724,7 +4863,7 @@ function renderOpenings() {
     (rows.length ? '<ul class="rows">' + rows.slice(0, 25).map(function (r) { return familyRow(r, true); }).join("") +
       '</ul><p class="small muted" style="margin-top:10px">Tap an opening to see its games. To practise one, use the Train tab.</p>' : '<p class="muted">No games as ' + color + ' yet.</p>');
   $(".seg").onclick = function (e) { var b = e.target.closest("button"); if (b) { state.openColor = b.dataset.c; renderOpenings(); } };
-  var ul = $(".rows"); if (ul) ul.onclick = function (e) { var b = e.target.closest("button"); if (b) { state.filter = { family: b.dataset.f, color: color }; setTab("games"); } };
+  var ul = $(".rows"); if (ul) ul.onclick = function (e) { var b = e.target.closest("button"); if (b) { state.filter = { family: b.dataset.f, color: color }; state.shown = 0; setTab("games"); } };
 }
 
 /* ---------- stats ---------- */
@@ -4982,7 +5121,7 @@ render();
   if (cloud.ok() && cloudUser !== state.user) cloud.pushSettings();
   try {
     var added = await loadGames(state.user, false), pulled = await cloud.syncReports();
-    if ((added || pulled) && !fullScreen()) render();
+    if (added || pulled) backgroundRedraw();
   } catch (e) {}
 })();
 </script>
