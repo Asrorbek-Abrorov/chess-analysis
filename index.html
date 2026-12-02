@@ -2300,6 +2300,21 @@ Engine.prototype.newGame = function () {
   this.queue = result.catch(function () {});
   return result;
 };
+// One move at a limited strength, for playing against. The strength is put back afterwards, so analysis stays at full power.
+Engine.prototype.play = function (fen, level) {
+  var self = this;
+  var run = function () {
+    var full = function () { self.worker.postMessage("setoption name Skill Level value 20"); };
+    if (self.multipv !== 1) { self.worker.postMessage("setoption name MultiPV value 1"); self.multipv = 1; }
+    self.worker.postMessage("setoption name Skill Level value " + level.skill);
+    self.worker.postMessage("position fen " + fen);
+    return self.until("go " + level.go, function (line) { if (line.indexOf("bestmove") === 0) return line.split(" ")[1] || ""; }, 30000)
+      .then(function (m) { full(); return m; }, function (e) { full(); throw e; });
+  };
+  var result = this.queue.then(run, run);
+  this.queue = result.catch(function () {});
+  return result;
+};
 async function startEngine(backup) {
   var e = new Engine(backup);
   try { await e.start(); return e; } catch (err) { try { e.worker.terminate(); } catch (x) {} throw err; }
@@ -3537,7 +3552,8 @@ function renderGame() {
     (rep && i >= 0 ? '<button data-k="why" aria-pressed="' + !!(asked && asked.kind === "why") + '">' + (moment ? 'Why is this bad?' : 'Why this move?') + '</button>' : '') +
     (rep ? '<button data-k="threat" aria-pressed="' + !!(asked && asked.kind === "threat") + '">What’s the threat?</button>' : '') +
     '<button data-k="whatif">' + (i >= 0 ? 'What if I play something else?' : 'Try moves on this board') + '</button></div>' +
-    (asked ? coachSay(asked.busy ? THINKING : asked.html) : '');
+    (asked ? coachSay(asked.busy ? THINKING : asked.html) : '') +
+    (G.ply < n ? '<button class="btn quiet wide" id="playon" style="margin:0 0 6px">Play on from here against the coach</button>' : '');
   if (rep) {
     html += '<div class="summary"><div><div class="small muted">Your accuracy</div><div class="big">' + Math.round(rep.acc) + '%</div></div>' +
       '<div><div class="small muted">' + esc(g.opp) + '</div><div class="big">' + Math.round(rep.oppAcc) + '%</div></div></div>' +
@@ -3566,6 +3582,7 @@ function renderGame() {
     askCoach(b.dataset.k);
   };
   if ($("#again")) $("#again").onclick = function () { window.scrollTo(0, 0); runAnalysis(); };
+  if ($("#playon")) $("#playon").onclick = function () { startPlay({ fen: G.fens[G.ply], color: g.color, from: { id: g.id, ply: G.ply } }); };
   if ($("#toggle")) $("#toggle").onclick = function () { G.showBest = !G.showBest; G.ask = null; renderGame(); };
   $(".nav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; gameGo(d === "start" ? 0 : d === "end" ? n : G.ply + (d === "next" ? 1 : -1)); };
   $("#moves").onclick = function (e) { var b = e.target.closest("button"); if (b) gameGo(+b.dataset.ply); };
@@ -3733,6 +3750,7 @@ function renderTrain() {
   if (state.train && state.train.mode === "course") return renderCourse();
   if (state.train && state.train.mode === "analysis") return renderAnalysis();
   if (state.train && state.train.mode === "streak") return renderStreak();
+  if (state.train && state.train.mode === "play") return renderPlay();
   var q = puzzleQueue(), ready = q.due.length + q.fresh.length;
   var fams = {};
   state.games.forEach(function (g) { if (!g.local && g.color === drillPick.color && g.family !== "Unknown") fams[g.family] = (fams[g.family] || 0) + 1; });
@@ -3741,7 +3759,7 @@ function renderTrain() {
   var mine = state.games.filter(function (g) { return !g.local && g.color === drillPick.color; }).length;
   var sub = state.trainTab || "courses";
   var html = '<h1>Train</h1><div class="subtabs" id="subtabs">' +
-    [["courses", "Opening courses"], ["blunders", "Your blunders" + (q.due.length ? " (" + q.due.length + ")" : "")], ["opponents", "Real opponents"]]
+    [["courses", "Opening courses"], ["blunders", "Your blunders" + (q.due.length ? " (" + q.due.length + ")" : "")], ["opponents", "Real opponents"], ["play", "Play the coach"]]
       .map(function (s) { return '<button data-s="' + s[0] + '" aria-pressed="' + (sub === s[0]) + '">' + s[1] + '</button>'; }).join("") + '</div>';
   if (sub === "courses") html += coursesCard();
   else if (sub === "blunders") html += '<div class="card"><h2>Your blunders</h2>' +
@@ -3750,6 +3768,12 @@ function renderTrain() {
       : (q.learned || Object.keys(state.progress).some(function (k) { return k.indexOf("c:") !== 0 && k.indexOf("s:") !== 0; }) ? '<p class="muted">Nothing to repeat right now. Solved positions come back after a few days, and new ones appear when you analyse more games.</p>'
         : '<p class="muted">Analyse a few games first (open one from Games, or use the button on the Stats tab). Your blunders will appear here as positions to solve.</p>')) +
     '</div>';
+  else if (sub === "play") html += '<div class="card"><h2 class="with-face">' + coachFace() + 'Play the coach</h2>' +
+    '<p>A full game against me, at the strength you choose. When it is over I’ll go through it with you move by move.</p>' +
+    '<div class="seg" id="pcolor">' + [["white", "White"], ["black", "Black"], ["random", "Random"]].map(function (c) { return '<button data-c="' + c[0] + '" aria-pressed="' + (playPick.color === c[0]) + '">' + c[1] + '</button>'; }).join("") + '</div>' +
+    '<div class="pill-list" id="plevel">' + PLAY_LEVELS.map(function (l, k) { return '<button data-l="' + k + '" aria-pressed="' + (playPick.level === k) + '">' + l.name + '</button>'; }).join("") + '</div>' +
+    '<p class="muted small">' + PLAY_LEVELS[playPick.level].about + '</p>' +
+    '<button class="btn wide" id="pgo">Start the game</button></div>';
   else html += '<div class="card"><h2>Against your real opponents</h2><p>Play your own openings against the moves your Chess.com opponents really chose. Stockfish checks every move you make.</p>' +
     '<div class="seg" id="dcolor"><button data-c="white" aria-pressed="' + (drillPick.color === "white") + '">As White</button><button data-c="black" aria-pressed="' + (drillPick.color === "black") + '">As Black</button></div>' +
     '<div class="pill-list" id="dfam"><button data-f="" aria-pressed="' + (!drillPick.family) + '">Any opening</button>' +
@@ -3760,6 +3784,11 @@ function renderTrain() {
   $("#subtabs").onclick = function (e) { var b = e.target.closest("button"); if (b) { state.trainTab = b.dataset.s; renderTrain(); window.scrollTo(0, 0); } };
   if ($("#clist")) bindCoursesCard();
   if ($("#pstart")) $("#pstart").onclick = startPuzzles;
+  if ($("#pgo")) {
+    $("#pcolor").onclick = function (e) { var b = e.target.closest("button"); if (b) { playPick.color = b.dataset.c; renderTrain(); } };
+    $("#plevel").onclick = function (e) { var b = e.target.closest("button"); if (b) { playPick.level = +b.dataset.l; store.set("level", playPick.level); renderTrain(); } };
+    $("#pgo").onclick = function () { startPlay({ color: playPick.color === "random" ? (Math.random() < 0.5 ? "white" : "black") : playPick.color }); };
+  }
   if ($("#dcolor")) {
     $("#dcolor").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.color = b.dataset.c; drillPick.family = ""; renderTrain(); } };
     $("#dfam").onclick = function (e) { var b = e.target.closest("button"); if (b) { drillPick.family = b.dataset.f; renderTrain(); } };
@@ -3818,7 +3847,8 @@ function renderPuzzle() {
       (T.status === "right" && !T.exact ? '<div class="small muted">The engine’s first choice was ' + esc(no + " " + m.bestSan) + '.</div>' : '') +
       (m.why ? '<div class="why-text"><span class="muted">In the game you played ' + esc(T.playedSan) + '.</span> ' + esc(m.why) + '</div>' : '') +
       (m.line ? '<div class="small muted" style="margin-top:4px">Engine line: ' + esc(m.line) + '</div>' : '') +
-      '<div class="btn-row"><button class="btn" id="next">' + (T.idx + 1 < T.queue.length ? 'Next position' : 'Finish') + '</button><button class="btn quiet" id="open">Open the game</button></div>';
+      '<div class="btn-row"><button class="btn" id="next">' + (T.idx + 1 < T.queue.length ? 'Next position' : 'Finish') + '</button><button class="btn quiet" id="open">Open the game</button></div>' +
+      '<button class="btn quiet wide" id="pplay">Play this position against the coach</button>';
   }
   var board = T.status === "shown" ? T.fen : T.t.chess.fen();
   view.className = "view"; view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Train</button><div class="who">Position ' + (T.idx + 1) + ' of ' + T.queue.length + '</div>' +
@@ -3829,6 +3859,7 @@ function renderPuzzle() {
   if ($("#show")) $("#show").onclick = function () { T.status = "shown"; gradePuzzle(false); renderPuzzle(); };
   if ($("#next")) $("#next").onclick = function () { T.idx++; if (T.idx >= T.queue.length) T.status = "done"; else loadPuzzle(); renderPuzzle(); window.scrollTo(0, 0); };
   if ($("#open")) $("#open").onclick = function () { openGame(p.g.id, m.ply + 1); };
+  if ($("#pplay")) $("#pplay").onclick = function () { startPlay({ fen: T.fen, color: p.g.color }); };
   if (T.status === "ask") bindBoard(T.t, flip, puzzleMove);
 }
 async function puzzleMove(move) {
@@ -4293,6 +4324,130 @@ function renderStreak() {
   if ($("#tocourse")) $("#tocourse").onclick = goBack;
   if (S.status === "play") bindBoard(S.t, flip, streakMove);
   if (S.status === "fix") bindBoard(S.t, flip, streakFixMove);
+}
+
+/* ---------- play against the coach ----------
+   A full game against the engine at a chosen strength: from the start, or from any position of a game or
+   puzzle. A finished game is saved like a pasted one, so it opens in the normal review. */
+var PLAY_LEVELS = [
+  { name: "Beginner", skill: 0, go: "depth 1", about: "Plays quickly and misses a lot. Good for practising how to win a won game." },
+  { name: "Casual", skill: 3, go: "depth 3", about: "Sees simple threats, but leaves pieces hanging now and then." },
+  { name: "Club", skill: 8, go: "depth 6", about: "Solid moves and few gifts. You have to earn your chances." },
+  { name: "Strong", skill: 14, go: "depth 10", about: "Punishes most mistakes. A serious test." },
+  { name: "Full strength", skill: 20, go: "movetime 900", about: "Stockfish with nothing held back. Nobody beats this; play it to see how your mistakes get punished." }
+];
+var playPick = { color: "white", level: Math.max(0, Math.min(PLAY_LEVELS.length - 1, +store.get("level", 1) || 0)) };
+// o: {color: the side you play, fen: where to start (left out for a new game), from: {id, ply} when it came from one of your games}
+function startPlay(o) {
+  var c = o.fen ? new Chess(o.fen) : new Chess();
+  if (state.game) { state.game.closed = true; state.game = null; }
+  if (state.train) state.train.closed = true;
+  state.train = { mode: "play", t: { chess: c, sel: null }, color: o.color, level: PLAY_LEVELS[playPick.level], status: "you", last: null, hint: null, hintBusy: false,
+    result: "", resigned: false, sure: false, error: "", returnGame: o.from || null, fresh: !o.fen, startNo: +c.fen().split(" ")[5], startWhite: c.turn() === "w" };
+  getEngine().catch(function () {});
+  render(); window.scrollTo(0, 0);
+  playNext();
+}
+function playMine(P) { return (P.t.chess.turn() === "w") === (P.color === "white"); }
+function playNext() {                  // whose turn is it now?
+  var P = state.train;
+  if (P.t.chess.game_over()) return playOver();
+  if (playMine(P)) { P.status = "you"; P.t.sel = null; renderPlay(); }
+  else coachMove(false);
+}
+async function coachMove(drawn) {
+  var P = state.train, c = P.t.chess, started = Date.now(), uci = "";
+  P.status = "coach"; P.hint = null; P.sure = false;
+  if (!drawn) renderPlay();
+  try { uci = await (await getEngine()).play(c.fen(), P.level); } catch (e) { P.error = e.message || "The engine isn’t available."; }
+  if (state.train !== P || P.status !== "coach") return;
+  if (Date.now() - started < 550) await sleep(550 - (Date.now() - started));      // never instant: a move needs a moment to register
+  if (state.train !== P || P.status !== "coach") return;
+  var m = uci ? c.move(uciToMove(uci)) : null;
+  if (!m) { P.status = "stuck"; return renderPlay(); }
+  P.last = m; P.error = "";
+  P.status = c.game_over() ? "wait" : "you"; P.t.sel = null;
+  renderPlay(); slidePiece(m.from, m.to, P.color === "black"); moveSound(m.san);
+  if (c.game_over()) setTimeout(function () { if (state.train === P) playOver(); }, 500);
+}
+function playMove(move) {
+  var P = state.train, c = P.t.chess, m = c.move(move); if (!m) return;
+  P.last = m; P.hint = null; P.sure = false;
+  P.status = c.game_over() ? "wait" : "coach";
+  renderPlay(); slidePiece(m.from, m.to, P.color === "black"); moveSound(m.san);
+  if (c.game_over()) setTimeout(function () { if (state.train === P) playOver(); }, 500);
+  else coachMove(true);
+}
+function playOver() {
+  var P = state.train, c = P.t.chess;
+  P.result = P.resigned ? "loss" : c.in_checkmate() ? (playMine(P) ? "loss" : "win") : "draw";
+  P.status = "over"; P.hint = null;
+  sfx(P.result === "win" ? "done" : P.result === "loss" ? "wrong" : "right");
+  renderPlay();
+}
+function playUndo() {                       // take back your last move (and the coach's answer to it)
+  var P = state.train, c = P.t.chess; if (P.status !== "you") return;
+  var m; do { m = c.undo(); } while (m && !playMine(P));
+  var h = c.history({ verbose: true }); P.last = h.length ? h[h.length - 1] : null; P.hint = null; P.sure = false;
+  sfx("move"); playNext();
+}
+async function playHint() {
+  var P = state.train, fen = P.t.chess.fen(); if (P.status !== "you" || P.hintBusy) return;
+  if (P.hint) { P.hint = null; return renderPlay(); }
+  P.hintBusy = true; renderPlay();
+  try { var r = await (await getEngine()).analyse(fen, 500); if (state.train === P && P.t.chess.fen() === fen && r.pv[0]) P.hint = uciToMove(r.pv[0]); } catch (e) {}
+  P.hintBusy = false;
+  if (state.train === P) renderPlay();
+}
+function playReview() {                     // keep the game and open it in the review, like a pasted game
+  var P = state.train, c = P.t.chess;
+  var g = { id: "play:" + Date.now(), end: nowSec(), color: P.color, code: "", result: P.result, local: 1, opp: "the coach (" + P.level.name.toLowerCase() + ")",
+    ur: 0, or: 0, tc: "against the coach", tcs: "", opening: "Game against the coach", family: "Unknown", pgn: movetext(c.pgn()), clk: [] };
+  state.games.unshift(g); saveGames(); openGame(g.id);
+}
+function renderPlay() {
+  if (holding()) { afterDrag = renderPlay; return; }           // don’t redraw the board under a piece that is being held
+  var P = state.train, c = P.t.chess, flip = P.color === "black", o = { tints: {} }, hist = c.history({ verbose: true }), n = hist.length, say, verdict = "", btns;
+  if (P.last) o.tints[P.last.from] = o.tints[P.last.to] = TINT.last;
+  if (P.status === "you") { o = tapMarks(P.t, o); if (P.hint) o.arrow = P.hint; }
+  var last = P.last ? "<b>" + esc(P.last.san) + "</b>" : "";
+  if (P.status === "over") {
+    var how = c.in_stalemate() ? " by stalemate" : c.in_threefold_repetition() ? " by repetition" : c.insufficient_material() ? ": there isn’t enough left to give mate" : "";
+    verdict = '<div class="verdict ' + { win: "good", loss: "bad", draw: "meh" }[P.result] + '">' + { win: "You won", loss: P.resigned ? "You resigned" : "You lost", draw: "Draw" }[P.result] + '</div>';
+    say = P.result === "win" ? pick(n, ["Checkmate. Well played!", "That’s mate. A good win.", "Checkmate, and deserved."])
+      : P.result === "loss" ? (P.resigned ? "Fair enough. Shall we look at where it turned?" : pick(n, ["Checkmate. Good game. Let’s look at where it turned.", "That’s mate. Let’s go through it together."]))
+      : "A draw" + how + ". Well fought.";
+    btns = '<div class="btn-row">' + (n >= 4 ? '<button class="btn" id="preview">Review this game</button>' : '') + '<button class="btn' + (n >= 4 ? " quiet" : "") + '" id="pagain">Play again</button></div>';
+  } else {
+    if (P.status === "stuck") say = esc(P.error || "I couldn’t find a move.") + ' <button class="link" id="pretry">Try again</button>';
+    else if (P.status !== "you" || P.hintBusy) say = THINKING;
+    else if (P.hint) say = "Look at the move the arrow shows.";
+    else if (P.last && (P.last.color === "w") !== (P.color === "white")) say = pick(n, ["I played ", "My move: ", "I answered with "]) + last + "." + (c.in_check() ? " Check." : "") + " Your move.";
+    else say = n === 0 && P.fresh ? "Good luck! You have White, so the first move is yours." : "Your move.";
+    btns = '<div class="btn-row"><button class="btn quiet" id="phint"' + (P.status === "you" ? "" : " disabled") + '>' + (P.hint ? "Hide the hint" : "Hint") + '</button>' +
+      '<button class="btn quiet" id="pundo"' + (P.status === "you" && hist.some(function (m) { return (m.color === "w") === (P.color === "white"); }) ? "" : " disabled") + '>Take back</button>' +
+      '<button class="btn quiet" id="presign">' + (P.sure ? "Really resign?" : "Resign") + '</button></div>';
+  }
+  var strip = hist.map(function (m, k) {
+    var ply = k + (P.startWhite ? 0 : 1), no = P.startNo + Math.floor(ply / 2);
+    return (ply % 2 === 0 ? '<span class="no">' + no + '.</span>' : k === 0 ? '<span class="no">' + no + '…</span>' : '') + '<button disabled class="' + (k === n - 1 ? "cur" : "") + '">' + esc(m.san) + '</button>';
+  }).join("");
+  view.className = "view"; view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Back</button><div class="who">You against the coach</div>' +
+    '<div class="small muted">You are ' + (P.color === "white" ? "White" : "Black") + '. Level: ' + P.level.name.toLowerCase() + '.</div></div></div>' +
+    '<div class="board-wrap">' + boardSvg(c.fen(), flip, o) + '</div>' +
+    '<div class="feedback" style="min-height:74px">' + verdict + coachSay(say) + '</div>' + btns +
+    '<div class="moves" id="moves">' + (strip || '<span class="muted small" style="padding:5px 2px;font-family:var(--ui)">No moves yet.</span>') + '</div>';
+  view.className = "view split"; pinBoard();      // on wide screens: board on the left (pinned), details on the right
+  var cur = $("#moves .cur"), stripEl = $("#moves");
+  if (cur) stripEl.scrollLeft = cur.offsetLeft - stripEl.offsetLeft - stripEl.clientWidth / 2 + cur.clientWidth / 2;
+  $("#back").onclick = goBack;
+  if ($("#phint")) $("#phint").onclick = playHint;
+  if ($("#pundo")) $("#pundo").onclick = playUndo;
+  if ($("#presign")) $("#presign").onclick = function () { if (!P.sure) { P.sure = true; return renderPlay(); } P.resigned = true; playOver(); };
+  if ($("#pretry")) $("#pretry").onclick = function () { coachMove(false); };
+  if ($("#preview")) $("#preview").onclick = playReview;
+  if ($("#pagain")) $("#pagain").onclick = function () { startPlay({ color: P.color }); };
+  if (P.status === "you") bindBoard(P.t, flip, playMove);
 }
 
 /* ---------- analysis board: move the pieces freely, the engine keeps score ---------- */
