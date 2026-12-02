@@ -126,6 +126,10 @@ async function main() {
     var first = box.boardSvg(b.fen, !!b.flip, b.o), again = box.boardSvg(b.fen, !!b.flip, b.o);       // the second time nothing is new, so nothing is animated in
     return { first: first, again: again };
   });
+  // the impact of a key move: the squares a piece crosses, and how the ring of light spreads
+  out.between = (job.between || []).map(function (a) { return plain(box.squaresBetween(a[0], a[1])); });
+  out.wave = (job.wave || []).map(function (p) { return [box.waveAt(p), box.waveTime(box.waveAt(p))]; });
+  out.impactOff = [box.startImpact === undefined ? "missing" : typeof box.startImpact, box.stopImpact() === undefined];
   out.cards = [];
   for (var c = 0; c < (job.cards || []).length; c++) {
     var k = job.cards[c], meta = { id: "c" + c, pgn: k.pgn, color: k.color, ur: 1500, or: 1500, opp: k.opp, opening: k.opening, result: k.result, end: 1700000000 };

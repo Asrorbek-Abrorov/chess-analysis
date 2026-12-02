@@ -252,12 +252,20 @@ svg.board .arrow.new line{stroke-dasharray:1;animation:draw .22s cubic-bezier(.2
 svg.board .arrow.new polygon{animation:fadein .12s calc(var(--d,0s) + .13s) both}
 svg.board .arrow.new .num{animation:fadein .14s calc(var(--d,0s) + .08s) both}
 /* marks on a move: the emblem in the corner springs in, the square glows once, the label floats up and leaves */
-svg.board .badge-in.new,svg.board .crown-in.new{transform-box:fill-box;transform-origin:center;animation:springpop .42s both}
+/* --at: when a key move lands (set while its impact plays), --lab: when its label slides out of the badge */
+svg.board .badge-in.new,svg.board .crown-in.new{transform-box:fill-box;transform-origin:center;animation:springpop .42s var(--at,0s) both}
 svg.board .glow{opacity:0}
-svg.board .glow.new{animation:glow 1s ease-out both}
-svg.board .callout.new{animation:spring .5s both}
-svg.board .callout.out{opacity:0;transition:opacity .25s}
-svg.board .pc.mated use{transform-box:fill-box;transform-origin:50% 92%;transform:rotate(-24deg);animation:tilt .7s cubic-bezier(.3,1.5,.5,1) both}
+svg.board .glow.new{animation:glow 1s ease-out var(--at,0s) both}
+svg.board .callout.new{animation:labelin .26s cubic-bezier(.2,0,0,1) var(--lab,0s) both}
+svg.board .callout.out{opacity:0;transform:translateX(var(--sx,0px));transition:opacity .2s,transform .2s}
+svg.board .pc.mated use{transform-box:fill-box;transform-origin:50% 92%;transform:rotate(-24deg);animation:tilt .7s cubic-bezier(.3,1.5,.5,1) var(--at,0s) both}
+@keyframes labelin{from{opacity:0;transform:translateX(var(--sx,0px))}}
+/* the impact of a key move: the board dims, the piece lifts and lands, and a wave of light spreads from its square */
+.stage .board-wrap{position:relative}
+.fx-dim,.fx-hero{position:absolute;pointer-events:none}
+.fx-dim{z-index:2;opacity:0}
+.fx-hero{z-index:3;overflow:visible}
+.fx-hero .hp{transform-box:fill-box;transform-origin:50% 92%}
 @keyframes springpop{0%{opacity:0;transform:scale(.3)}55%{opacity:1;transform:scale(1.18)}78%{transform:scale(.94)}100%{transform:none}}
 @keyframes spring{0%{opacity:0;transform:translateY(16px) scale(.5)}50%{opacity:1;transform:translateY(-4px) scale(1.07)}72%{transform:translateY(1px) scale(.98)}100%{transform:none}}
 @keyframes glow{0%{opacity:0}18%{opacity:.95}100%{opacity:0}}
@@ -3296,7 +3304,7 @@ function haptic(kind) {
     else if (kind === "pick") h.selectionChanged(); else h.impactOccurred(kind);
   } catch (e) {}
 }
-var SFX_HAPTIC = { move: "light", capture: "medium", check: "rigid", right: "ok", wrong: "bad", done: "ok", tick: "pick", start: "light" };
+var SFX_HAPTIC = { move: "light", capture: "medium", check: "rigid", right: "ok", wrong: "bad", done: "ok", tick: "pick", start: "light", shine: "heavy", thud: "heavy" };
 function sfx(name) {
   haptic(SFX_HAPTIC[name]);
   if (!state.sound) return;
@@ -3312,9 +3320,16 @@ function sfx(name) {
     else if (name === "tick") { tone(a, 880, t, 0.05, "sine", 0.12); }                                  // the coach has an answer
     else if (name === "start") { tone(a, 392, t, 0.1, "sine", 0.22); tone(a, 523, t + 0.09, 0.16, "sine", 0.22); }      // a game begins
     else if (name === "done") { [523, 659, 784, 1047].forEach(function (f, i) { tone(a, f, t + i * 0.09, 0.26, "sine", 0.26); }); }
+    // a key move lands: a low knock, then a bright rise (a good move) or a fall (a bad one)
+    else if (name === "shine") { tone(a, 150, t, 0.2, "sine", 0.5, 62); [784, 1175, 1568].forEach(function (f, i) { tone(a, f, t + 0.05 + i * 0.07, 0.3, "sine", 0.16); }); }
+    else if (name === "thud") { tone(a, 150, t, 0.22, "sine", 0.5, 55); tone(a, 311, t + 0.05, 0.3, "sine", 0.2, 196); tone(a, 233, t + 0.2, 0.36, "sine", 0.2, 147); }
   } catch (e) {}
 }
-function moveSound(san) { sfx(/[+#]/.test(san) ? "check" : /x/.test(san) ? "capture" : "move"); }
+// The sound of a move. While a key move is still in the air, it waits until the piece lands.
+function moveSound(san) {
+  var name = /[+#]/.test(san) ? "check" : /x/.test(san) ? "capture" : "move", wait = impact ? impact.t0 + impact.Ts - performance.now() : 0;
+  if (wait > 30) setTimeout(function () { sfx(name); }, wait); else sfx(name);
+}
 
 /* ---------- the board ---------- */
 function sqXY(sq, flip) { var f = sq.charCodeAt(0) - 97, r = +sq[1] - 1; return flip ? [(7 - f) * 100, r * 100] : [f * 100, (7 - r) * 100]; }
@@ -3423,12 +3438,20 @@ function piecesHtml(info, flip) {
 }
 // Arrows, emblems and labels. fresh: {arrows, badge}: true when that mark was not on the board a moment ago, so it animates in.
 function topHtml(o, flip, fresh, info) {
-  var s = "";
+  var s = "", label = "";
+  if (o.callout && fresh.badge && MOVE_CLASS[o.callout.kind]) {      // the label of a key move: a pill that slides out of the emblem, to the left if there is room
+    var c = o.callout, cc = MOVE_CLASS[c.kind].c, p = sqXY(c.sq, flip), text = c.text.toUpperCase(), tw = text.length * 15.5 + 6;
+    var kx = Math.min(p[0] + 96, 777), ky = Math.max(p[1] + 4, 23), left = kx - 48 - tw >= 6, x0 = left ? kx - 48 - tw : kx - 22;
+    label = '<g class="callout new" pointer-events="none" data-sq="' + c.sq + '" data-kind="' + c.kind + '" data-side="' + (left ? "l" : "r") + '" data-kx="' + kx + '" style="--sx:' + (left ? 18 : -18) + 'px">' +
+      '<rect x="' + x0 + '" y="' + (ky - 21) + '" width="' + (tw + 70) + '" height="42" rx="21" fill="' + cc + '" stroke="#FBF7EE" stroke-width="3"/>' +
+      '<text x="' + (left ? kx - 30 : kx + 30) + '" y="' + (ky + 8.5) + '" text-anchor="' + (left ? "end" : "start") + '" font-family="var(--ui)" font-weight="800" font-size="23" letter-spacing="1" fill="#FBF7EE">' + esc(text) + '</text></g>';
+  }
   if (o.badge && MOVE_CLASS[o.badge.kind]) {      // the emblem in the corner of the square a move landed on
     // centred on the square's top right corner, pulled in just enough to stay on the board at the edges
     var mc = MOVE_CLASS[o.badge.kind], q = sqXY(o.badge.sq, flip), bx = Math.min(q[0] + 96, 777), by = Math.max(q[1] + 4, 23);
     if (fresh.badge && o.badge.kind !== "book" && o.badge.kind !== "good")       // the square lights up once
       s += '<rect class="glow new" pointer-events="none" x="' + (q[0] + 4) + '" y="' + (q[1] + 4) + '" width="92" height="92" rx="5" fill="none" stroke="' + mc.c + '" stroke-width="8"/>';
+    s += label; label = "";                         // under the emblem, so the pill seems to come out of it
     s += '<g class="badge-in' + (fresh.badge ? " new" : "") + '" pointer-events="none"><circle cx="' + bx + '" cy="' + by + '" r="20" fill="' + mc.c + '" stroke="#FBF7EE" stroke-width="3"/>';
     if (mc.t === "book") s += '<path d="M' + (bx - 11) + ' ' + (by - 7) + 'h9a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2h-9zM' + (bx + 11) + ' ' + (by - 7) + 'h-9a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h9z" fill="#FBF7EE"/>';
     else s += '<text x="' + bx + '" y="' + (by + (mc.t === "★" ? 9 : 8)) + '" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="' + (mc.t.length > 1 ? 21 : 25) + '" fill="#FBF7EE">' + mc.t + '</text>';
@@ -3456,15 +3479,7 @@ function topHtml(o, flip, fresh, info) {
     }
     s += '</g>';
   });
-  if (o.callout && fresh.badge && MOVE_CLASS[o.callout.kind]) {      // a label that floats above the square for a moment
-    var c = o.callout, cc = MOVE_CLASS[c.kind].c, p = sqXY(c.sq, flip), w = 40 + c.text.length * 14.5, above = p[1] >= 60;
-    var mx = Math.max(w / 2 + 8, Math.min(792 - w / 2, p[0] + 50)), my = above ? p[1] - 12 : p[1] + 112, tip = above ? p[1] + 14 : p[1] + 86;
-    s += '<g class="callout new" pointer-events="none" data-x="' + (p[0] + 50) + '" style="transform-origin:' + (p[0] + 50) + 'px ' + tip + 'px">' +
-      '<path d="M' + (p[0] + 38) + ' ' + my + 'h24l-12 ' + (tip - my) + 'z" fill="' + cc + '"/>' +
-      '<rect x="' + (mx - w / 2) + '" y="' + (my - 24) + '" width="' + w + '" height="48" rx="24" fill="' + cc + '" stroke="#FBF7EE" stroke-width="3"/>' +
-      '<text x="' + mx + '" y="' + (my + 9) + '" text-anchor="middle" font-family="var(--ui)" font-weight="700" font-size="26" fill="#FBF7EE">' + esc(c.text) + '</text></g>';
-  }
-  return s;
+  return s + label;
 }
 function boardSvg(fen, flip, o) {
   o = o || {};
@@ -3481,14 +3496,21 @@ function boardSvg(fen, flip, o) {
 /* Change a board that is on the screen into another position, without drawing it again.
    Pieces that moved slide to their new squares, a taken piece fades out under the one that takes it,
    and only the tints and marks are replaced. A jump to an unrelated position is shown at once. */
+function boardSig(fen, flip, o) { return fen.split(" ")[0] + (flip ? "|f|" : "|n|") + JSON.stringify(o || {}); }
 function patchBoard(svg, fen, flip, o) {
   o = o || {};
+  var sig = boardSig(fen, flip, o);
+  if (svg._sig === sig) return;                   // nothing changed: leave the board, and whatever is playing on it, alone
+  svg._sig = sig;
+  stopImpact();
+  svg.style.removeProperty("--at"); svg.style.removeProperty("--lab");
   var info = boardInfo(fen), keys = markKeys(o, info.place);
   var fresh = { arrows: keys[0] !== boardSeen.arrows, badge: keys[1] !== boardSeen.badge };
   if (info.place !== boardSeen.place) { boardSeen.prev = boardSeen.map; boardSeen.map = info.map; boardSeen.place = info.place; }
   boardSeen.arrows = keys[0]; boardSeen.badge = keys[1];
   svg.setAttribute("class", "board" + (o.live ? " live" : ""));
   svg.querySelector(".l-tint").innerHTML = tintsHtml(info, flip, o.tints || {});
+  moved = null; impactSq = o.callout && fresh.badge && !reducedMotion ? o.callout.sq : "";      // a key move lands here: its impact shows the capture
   syncPieces(svg, info, flip);
   svg.querySelector(".l-top").innerHTML = topHtml(o, flip, fresh, info);
 }
@@ -3525,6 +3547,7 @@ function syncPieces(svg, info, flip) {
         el.style.transition = "none"; el.style.transform = was; el.getBoundingClientRect();
         el.style.transition = "transform .2s cubic-bezier(.2,0,0,1)"; el.style.transform = to;
         landed.push(sq);
+        if (sq === impactSq) moved = { svg: svg, to: sq, from: was, taken: "" };
       }
     } else {
       el = svgEl("g", { "class": "pc", "data-at": sq, "data-p": code });
@@ -3542,7 +3565,8 @@ function syncPieces(svg, info, flip) {
     var away = function () { if (el.parentNode) el.parentNode.removeChild(el); };
     el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 190, easing: "ease-in", fill: "forwards" }).onfinish = away;
     setTimeout(away, 600);                              // also when the animation never ran (the page was in the background)
-    if (taken) captureFx(svg, at, flip, el.dataset.p);
+    if (taken && at === impactSq && moved) moved.taken = el.dataset.p;      // shown when the piece lands
+    else if (taken) captureFx(svg, at, flip, el.dataset.p);
   });
   Array.prototype.forEach.call(layer.querySelectorAll(".pc"), function (el) { el.classList.toggle("mated", !!info.mated && el.dataset.at === info.mated); });
 }
@@ -3562,6 +3586,118 @@ function captureFx(svg, sq, flip, code) {
   }
 }
 var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ---------- the impact of a key move ----------
+   Brilliant, great, blunder, miss and checkmate get a short scene on the board of a screen drawn in parts:
+     1. the board dims, and the squares the piece crosses stay lit
+     2. the piece glides in, lifts off its square, hangs there for a moment and lands hard
+     3. a ring of light spreads from the square and gives the board its light back; every square with a
+        piece on it flashes in the colour of the move as the ring passes
+     4. the emblem pops and the label slides out of it (see topHtml and calloutLife)
+   Two layers lie over the board while it plays: .fx-dim (the dimming, with the ring as a hole in it) and
+   .fx-hero (the lit squares and a copy of the piece; the real piece is hidden until it has landed).
+   Any other change of the board stops it at once. With reduced motion it does not play at all. */
+var impact = null;                   // the scene that is playing
+var moved = null, impactSq = "";     // set by patchBoard: the piece syncPieces just moved onto impactSq, and where it came from
+var IMPACT_WAVE = 700;               // how long the ring takes to cross the board, in ms
+function stopImpact() {
+  var I = impact; if (!I) return;
+  impact = null;
+  if (I.raf) cancelAnimationFrame(I.raf);
+  I.timers.forEach(clearTimeout);
+  [I.dim, I.hero].forEach(function (el) { if (el.parentNode) el.parentNode.removeChild(el); });
+  if (I.real) I.real.style.visibility = "";
+  Array.prototype.forEach.call(I.svg.querySelectorAll(".fl"), function (el) { el.parentNode.removeChild(el); });
+}
+// How far the ring has come, as a share of its way, after share p of its time: fast at first, then slowing.
+function waveAt(p) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, p)), 1.8); }
+function waveTime(share) { return 1 - Math.pow(1 - Math.max(0, Math.min(1, share)), 1 / 1.8); }      // the other way round
+// The squares a piece crosses on a straight move from a to b (corners of squares, board units), without a and b.
+function squaresBetween(a, b) {
+  var dx = (b[0] - a[0]) / 100, dy = (b[1] - a[1]) / 100, steps = Math.max(Math.abs(dx), Math.abs(dy)), out = [];
+  if (dx !== 0 && dy !== 0 && Math.abs(dx) !== Math.abs(dy)) return out;      // a knight jumps
+  for (var k = 1; k < steps; k++) out.push([a[0] + dx / steps * k * 100, a[1] + dy / steps * k * 100]);
+  return out;
+}
+// Start the scene for the move that landed on sq. Returns how long until the piece lands, in ms (0: nothing plays).
+function startImpact(svg, sq, kind) {
+  stopImpact();
+  var wrap = svg.parentNode, flip = svg.dataset.flip === "1", real = svg.querySelector('.l-pc .pc[data-at="' + sq + '"]');
+  if (reducedMotion || !real || !wrap || !svg.animate || !window.requestAnimationFrame || !MOVE_CLASS[kind]) return 0;
+  var d = sqXY(sq, flip), m = moved && moved.svg === svg && moved.to === sq ? moved : null, from = null;
+  var at = m && /^translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)$/.exec(m.from || "");       // not a piece dropped by hand: that one is there already
+  if (at && (+at[1] !== d[0] || +at[2] !== d[1])) from = [+at[1], +at[2]];
+  var Ts = from ? 520 : 300, col = kind === "mate" ? "#D9A520" : MOVE_CLASS[kind].c, good = kind !== "blunder" && kind !== "miss";
+  var sr = svg.getBoundingClientRect(), wr = wrap.getBoundingClientRect(), k = sr.width / 800; if (!k) return 0;
+  var box = "left:" + (sr.left - wr.left) + "px;top:" + (sr.top - wr.top) + "px;width:" + sr.width + "px;height:" + sr.height + "px";
+  var dim = document.createElement("div"), hero = svgEl("svg", { "class": "fx-hero", viewBox: "0 0 800 800", "aria-hidden": "true" });
+  dim.className = "fx-dim"; dim.style.cssText = box; hero.style.cssText = box;
+  var code = real.dataset.p, lit = function (xy) { return ((xy[0] + xy[1]) / 100) % 2 === 0 ? "var(--maple)" : "var(--walnut)"; };
+  var square = function (xy, id) { return '<rect' + (id ? ' class="' + id + '"' : '') + ' x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="' + lit(xy) + '"/>'; };
+  var trail = (from ? [from].concat(squaresBetween(from, d)) : []).map(function (xy) { return square(xy); }).join("") + square(d, "land");
+  var pieceAt = function (c, cls) { return '<g class="' + cls + '" style="transform:translate(' + d[0] + 'px,' + d[1] + 'px)">' + pieceUse(c.toLowerCase(), c === c.toUpperCase()) + '</g>'; };
+  hero.innerHTML = '<g class="trail" opacity="0">' + trail + '</g>' + (m && m.taken ? pieceAt(m.taken, "gone") : '') +
+    '<ellipse class="shade" cx="' + (d[0] + 50) + '" cy="' + (d[1] + 88) + '" rx="30" ry="8" fill="rgba(0,0,0,.4)" opacity="0"/>' + pieceAt(code, "hp");
+  wrap.appendChild(dim); wrap.appendChild(hero);
+  real.style.visibility = "hidden";
+  var I = impact = { svg: svg, dim: dim, hero: hero, real: real, timers: [], raf: 0, t0: performance.now(), Ts: Ts, cx: (d[0] + 50) * k, cy: (d[1] + 50) * k, k: k };
+  I.far = Math.max.apply(null, [[0, 0], [800, 0], [0, 800], [800, 800]].map(function (c) { return Math.sqrt(Math.pow(c[0] - d[0] - 50, 2) + Math.pow(c[1] - d[1] - 50, 2)); })) + 60;
+  var later = function (ms, f) { I.timers.push(setTimeout(function () { if (impact === I) f(); }, ms)); };
+  svg.style.setProperty("--at", Ts + "ms"); svg.style.setProperty("--lab", (Ts + 210) + "ms");
+  // 1. the light goes down
+  waveBg(I, 0);
+  dim.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 110, easing: "ease-out", fill: "forwards" });
+  hero.querySelector(".trail").animate([{ opacity: 0 }, { opacity: 1 }], { duration: 110, fill: "forwards" });
+  // 2. the piece: in, up, down. Times are ms from the start; it lands at Ts and has settled 120 ms later.
+  var here = "translate(" + d[0] + "px," + d[1] + "px)", up = "translate(" + d[0] + "px," + (d[1] - 66) + "px) scale(1.1)", top = "translate(" + d[0] + "px," + (d[1] - 72) + "px) scale(1.13)";
+  var out = "cubic-bezier(.2,0,0,1)", total = Ts + 120, key = function (ms, transform, easing) { return { offset: ms / total, transform: transform, easing: easing || "linear" }; };
+  var frames = from ? [key(0, "translate(" + from[0] + "px," + from[1] + "px)", out), key(150, here), key(215, here, out), key(345, up, "ease-in-out"), key(465, top, "cubic-bezier(.6,0,1,.6)")]
+    : [key(0, here, out), key(135, up, "ease-in-out"), key(245, top, "cubic-bezier(.6,0,1,.6)")];
+  frames.push(key(Ts, here, "ease-out"), key(Ts + 36, "translate(" + d[0] + "px," + (d[1] + 3) + "px) scale(1.08,.9)", out), key(total, here));
+  hero.querySelector(".hp").animate(frames, { duration: total, fill: "forwards" });
+  var lift = from ? 215 : 0;
+  hero.querySelector(".shade").animate([{ offset: 0, opacity: 0 }, { offset: lift / total, opacity: 0 }, { offset: (lift + 130) / total, opacity: 0.22 }, { offset: (Ts - 50) / total, opacity: 0.18 },
+    { offset: Ts / total, opacity: 0.5 }, { offset: 1, opacity: 0 }], { duration: total, fill: "forwards" });
+  // 3. it lands: the square takes the colour of the move, what it took is gone, and the ring starts
+  later(Ts, function () {
+    hero.querySelector(".land").setAttribute("fill", col);
+    var gone = hero.querySelector(".gone"); if (gone) gone.parentNode.removeChild(gone);
+    if (m && m.taken) captureFx(svg, sq, flip, m.taken);
+    sfx(good ? "shine" : "thud");
+    hero.querySelector(".trail").animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, delay: 90, fill: "forwards" });
+  });
+  later(Ts + 340, function () {                       // the real piece takes over from its copy, once the lit squares above it have faded
+    real.style.visibility = ""; I.real = null;
+    Array.prototype.forEach.call(hero.querySelectorAll(".hp,.shade"), function (el) { el.parentNode.removeChild(el); });
+  });
+  later(Ts + IMPACT_WAVE + 80, stopImpact);
+  // every other square with a piece on it flashes as the ring reaches it
+  var tint = svg.querySelector(".l-tint");
+  Array.prototype.forEach.call(svg.querySelectorAll(".l-pc .pc[data-at]"), function (pc) {
+    if (pc === real) return;
+    var q = sqXY(pc.dataset.at, flip), dist = Math.sqrt(Math.pow(q[0] - d[0], 2) + Math.pow(q[1] - d[1], 2));
+    var fl = svgEl("rect", { "class": "fl", "pointer-events": "none", x: q[0], y: q[1], width: 100, height: 100, fill: col, opacity: 0 });
+    tint.appendChild(fl);
+    fl.animate([{ opacity: 0 }, { opacity: 0.82, offset: 0.22 }, { opacity: 0.82, offset: 0.5 }, { opacity: 0 }],
+      { duration: 400, delay: Ts + 20 + waveTime(Math.max(0, dist - 60) / I.far) * IMPACT_WAVE, easing: "ease-out" });
+  });
+  var tick = function (now) {
+    if (impact !== I) return;
+    if (!dim.parentNode || !document.body.contains(dim)) return stopImpact();       // the board was drawn again
+    var t = now - I.t0 - Ts - 20;
+    if (t >= IMPACT_WAVE) { dim.style.opacity = 0; dim.style.background = "none"; return; }
+    if (t > 0) waveBg(I, waveAt(t / IMPACT_WAVE) * I.far);
+    I.raf = requestAnimationFrame(tick);
+  };
+  I.raf = requestAnimationFrame(tick);
+  return Ts;
+}
+// The dimming, with the ring as a hole of radius R (board units) around the square: clear inside, a rim of light, dark outside.
+function waveBg(I, R) {
+  var dark = "rgba(9,14,22,.6)", r = R * I.k, px = function (v) { return Math.max(0, v).toFixed(1) + "px"; };
+  I.dim.style.background = R <= 0 ? dark : "radial-gradient(circle at " + I.cx.toFixed(1) + "px " + I.cy.toFixed(1) + "px,rgba(255,255,255,0) " + px(r - 40 * I.k) +
+    ",rgba(255,255,255,.14) " + px(r - 12 * I.k) + ",rgba(255,255,255,.55) " + px(r - 1) + "," + dark + " " + px(r + 3) + ")";
+}
 // Slide the piece that now stands on `to` in from `from`.
 function glide(el, a, b) {
   if (!el) return;
@@ -3997,6 +4133,7 @@ function partHtml(key, p) {
 function paint(key, cls, parts) {
   var stage = $("#stage"), fresh = !stage || stage.dataset.key !== key || painted.key !== key;
   if (fresh) {
+    stopImpact();
     painted = { key: key, html: {}, top: "", bot: "" };
     view.className = "view";
     view.innerHTML = parts.map(function (p) {
@@ -4011,37 +4148,45 @@ function paint(key, cls, parts) {
     if (p.cls !== undefined && el.className !== p.cls) el.className = p.cls;
   });
   view.className = cls;
-  var label = $("#stage svg.board .callout.new"); if (label) calloutLife(label);
+  var board = $("#stage svg.board");
+  if (fresh && board) { moved = null; board._sig = boardSig(stageOf(parts).fen, stageOf(parts).flip, stageOf(parts).o); }
+  var label = board && board.querySelector(".callout.new");
+  if (label && !label.dataset.life) calloutLife(label, startImpact(board, label.dataset.sq, label.dataset.kind));
   return fresh;
 }
+function stageOf(parts) { for (var k = 0; k < parts.length; k++) if (parts[k].stage) return parts[k].stage; return {}; }
 function patchStage(st) {
   var bw = $("#bw"), svg = bw.querySelector("svg.board"), bar = bw.querySelector(".evalbar"), top = st.top || "", bot = st.bot || "";
   if (painted.top !== top) { $("#hud-t").innerHTML = top; painted.top = top; }
   if (painted.bot !== bot) { $("#hud-b").innerHTML = bot; painted.bot = bot; }
   var sameBar = !!st.bar === !!bar && (!bar || bar.classList.contains("me-black") === !st.bar.meWhite);
   if (!svg || !sameBar || svg.dataset.flip !== (st.flip ? "1" : "0")) {      // another board altogether: draw it
+    stopImpact(); moved = null;
     bw.innerHTML = (st.bar ? evalBar(st.bar.win, st.bar.meWhite) : "") + boardSvg(st.fen, st.flip, st.o);
+    bw.querySelector("svg.board")._sig = boardSig(st.fen, st.flip, st.o);
     var fill = bw.querySelector("[data-h]"); if (fill) { fill.style.height = fill.dataset.h + "%"; fill.removeAttribute("data-h"); }
     return;
   }
   if (bar) { var h = Math.max(2, Math.min(98, st.bar.win)); bar.firstChild.style.height = h + "%"; bar.firstChild.removeAttribute("data-h"); lastEval = { h: h, w: st.bar.meWhite }; }
   patchBoard(svg, st.fen, st.flip, st.o);
 }
-// The label over a key move: fit its pill to the words, let it float for a moment, then take it away.
-function calloutLife(c) {
+// The label of a key move: fit its pill to the words, let it stay for a moment, then slide it back into the emblem.
+// wait: ms until the piece lands, when the impact of the move is playing.
+function calloutLife(c, wait) {
   if (c.dataset.life) return; c.dataset.life = "1";
   try {
-    var t = c.querySelector("text"), r = c.querySelector("rect"), w = t.getComputedTextLength() + 44;
-    if (w > 60) { var x = Math.max(w / 2 + 8, Math.min(792 - w / 2, +c.dataset.x)); t.setAttribute("x", x); r.setAttribute("width", w); r.setAttribute("x", x - w / 2); }
+    var t = c.querySelector("text"), r = c.querySelector("rect"), tw = t.getComputedTextLength(), kx = +c.dataset.kx;
+    if (tw > 10) { r.setAttribute("width", tw + 70); r.setAttribute("x", c.dataset.side === "l" ? kx - 48 - tw : kx - 22); }
   } catch (e) {}
   setTimeout(function () {
     if (!c.parentNode) return;
     c.classList.remove("new"); c.classList.add("out");
-    setTimeout(function () { if (c.parentNode) c.parentNode.removeChild(c); }, 280);
-  }, 2300);
+    setTimeout(function () { if (c.parentNode) c.parentNode.removeChild(c); }, 260);
+  }, 2400 + (wait || 0));
 }
 // The words on that label. Fun labels are a setting.
-var CALLOUTS = { brilliant: ["Brilliant !!", "Galaxy brain !!"], great: ["Great !", "Only move !"], blunder: ["Blunder ??", "Oops ??"], miss: ["Miss", "So close"], mate: ["Checkmate", "Lights out"] };
+// The emblem beside it carries the sign (!!, ??), so the label is the word alone.
+var CALLOUTS = { brilliant: ["Brilliant", "Galaxy brain"], great: ["Great", "Only move"], blunder: ["Blunder", "Oops"], miss: ["Miss", "So close"], mate: ["Checkmate", "Lights out"] };
 function calloutText(cls) { return CALLOUTS[cls] ? CALLOUTS[cls][state.fun ? 1 : 0] : ""; }
 // The small mark after a move in the list of moves.
 var STRIP_ICON = { brilliant: "!!", great: "!", best: "★", inaccuracy: "?!", mistake: "?", blunder: "??", miss: "✕" };

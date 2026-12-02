@@ -65,7 +65,8 @@ def test_every_mark_in_the_list_of_moves_belongs_to_a_class_of_move():
 def test_labels_over_key_moves_plain_and_fun():
     asked = [[cls, fun] for fun in (0, 1) for cls in ("brilliant", "great", "blunder", "miss", "mate", "best", "inaccuracy", "book", "")]
     out = ask_page({"callouts": asked})
-    assert out["callouts"][:9] == ["Brilliant !!", "Great !", "Blunder ??", "Miss", "Checkmate", "", "", "", ""]
+    # the emblem beside the label carries the sign (!!, ??), so the label is the word alone
+    assert out["callouts"][:9] == ["Brilliant", "Great", "Blunder", "Miss", "Checkmate", "", "", "", ""]
     fun = out["callouts"][9:]
     assert all(fun[:5]) and fun[5:] == ["", "", "", ""]
     assert not set(fun[:5]) & set(out["callouts"][:5])           # the fun words really are other words
@@ -172,14 +173,15 @@ def test_the_board_is_drawn_in_layers_with_one_group_per_piece():
 
 def test_a_key_move_gets_a_label_a_glow_and_numbered_arrows_once():
     marks = {"tints": {"e4": "rgba(210,69,47,.55)"}, "badge": {"sq": "e4", "kind": "blunder"},
-             "callout": {"sq": "e4", "kind": "blunder", "text": "Blunder ??"},
+             "callout": {"sq": "e4", "kind": "blunder", "text": "Blunder"},
              "arrows": [{"from": "e7", "to": "e5", "c": "#C8402C", "n": 1}, {"from": "g1", "to": "f3", "c": "#3F7CB8", "n": 2},
                         {"from": "b8", "to": "c6", "c": "#C8402C"}]}
     drawn = ask_page({"boards": [{"fen": fen_after("e4"), "o": marks}]})["boards"][0]
     top = layers(drawn["first"])["l-top"]
     classes = [el.get("class") for el in top]
-    assert classes == ["glow new", "badge-in new", "arrow new", "arrow new", "arrow new", "callout new"]      # the label is drawn last, over everything
-    assert top.find("g[@class='callout new']/text").text == "Blunder ??"
+    assert classes == ["glow new", "callout new", "badge-in new", "arrow new", "arrow new", "arrow new"]      # the label lies under the emblem it slides out of
+    label = top.find("g[@class='callout new']")
+    assert label.find("text").text == "BLUNDER" and (label.get("data-sq"), label.get("data-kind")) == ("e4", "blunder")
     numbers = [g.find("g[@class='num']") for g in top.findall("g[@class='arrow new']")]
     assert [n.find("text").text if n is not None else None for n in numbers] == ["1", "2", None]
     # drawn again with nothing changed: the marks stay, but nothing pops in a second time and the label is gone
@@ -196,6 +198,35 @@ def test_checkmate_tips_the_king_and_crowns_the_winner():
     assert [el.get("class") for el in parts["l-top"]] == ["glow new", "badge-in new", "crown-in new"]
     calm = layers(drawn[1]["first"])
     assert not [g for g in calm["l-pc"] if "mated" in g.get("class")] and len(calm["l-top"]) == 0
+
+
+def test_the_label_slides_out_to_the_side_that_has_room():
+    def label(square, flip=False):
+        marks = {"badge": {"sq": square, "kind": "brilliant"}, "callout": {"sq": square, "kind": "brilliant", "text": "Brilliant"}}
+        drawn = ask_page({"boards": [{"fen": START, "flip": flip, "o": marks}]})["boards"][0]
+        g = layers(drawn["first"])["l-top"].find("g[@class='callout new']")
+        rect = g.find("rect")
+        return g.get("data-side"), float(rect.get("x")), float(rect.get("x")) + float(rect.get("width")), float(g.get("data-kx"))
+    for square, flip in (("e4", False), ("h8", False), ("a1", False), ("b5", False), ("h1", True), ("a8", True), ("d4", True)):
+        side, left, right, emblem = label(square, flip)
+        assert 0 <= left and right <= 800, (square, flip)              # the pill never leaves the board
+        assert left < emblem < right                                   # and always holds the emblem
+        assert (side == "l") == (emblem - left > right - emblem)
+    assert label("h8")[0] == "l" and label("a1")[0] == "r"
+
+
+def test_the_squares_a_piece_crosses_and_the_spread_of_the_ring():
+    out = ask_page({"between": [[[400, 700], [400, 300]], [[0, 0], [300, 300]], [[700, 0], [500, 200]], [[600, 700], [500, 500]],
+                                [[400, 400], [400, 300]], [[400, 400], [400, 400]], [[700, 300], [100, 300]]],
+                    "wave": [0, 0.1, 0.25, 0.5, 0.75, 1, -1, 2]})
+    assert out["between"] == [[[400, 600], [400, 500], [400, 400]], [[100, 100], [200, 200]], [[600, 100]], [],      # a knight jumps
+                              [], [], [[600, 300], [500, 300], [400, 300], [300, 300], [200, 300]]]
+    shares = [w[0] for w in out["wave"]]
+    assert shares[0] == 0 and shares[5] == 1 and shares[6] == 0 and shares[7] == 1
+    assert shares[:6] == sorted(shares[:6]) and shares[1] > 0.15 and shares[3] > 0.7           # fast at first, then slowing
+    for p, (share, back) in zip([0, 0.1, 0.25, 0.5, 0.75, 1], out["wave"]):
+        assert abs(back - p) < 1e-9                                    # each square's flash is timed with the same curve
+    assert out["impactOff"] == ["function", True]                      # stopping when nothing plays is harmless
 
 
 # ---------- the picture for sharing ----------
@@ -244,6 +275,6 @@ def test_the_move_card_shows_the_move_and_the_game_card_the_final_position(cards
     assert 'class="pc mated"' in first["game"] and "crown-in" in first["game"]
     assert "%<tspan" in first["game"]                                   # both accuracies
     # the mating move, with the fun label switched on
-    assert second["cls"] == "mate" and "4. Qxf7#" in second["move"] and "Lights out" in second["move"] and "Checkmate" in second["move"]
+    assert second["cls"] == "mate" and "4. Qxf7#" in second["move"] and "LIGHTS OUT" in second["move"] and "Checkmate" in second["move"]
     # at the start of a game there is no move to show: both cards are the whole game
     assert third["cls"] == "" and "callout" not in third["move"]
