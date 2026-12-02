@@ -160,7 +160,9 @@ svg.board.live:active{cursor:grabbing}
 .moves button{padding:5px 7px;border-radius:6px;white-space:nowrap}
 .moves button.cur{background:var(--ink);color:var(--bg)}
 .moves .blunder{color:var(--bad)} .moves .mistake{color:var(--warn)} .moves .inaccuracy{color:var(--meh)}
-.moves button.cur.blunder,.moves button.cur.mistake,.moves button.cur.inaccuracy{color:var(--bg)}
+.moves .miss{color:var(--warn)}
+.moves button.cur.blunder,.moves button.cur.mistake,.moves button.cur.inaccuracy,.moves button.cur.miss{color:var(--bg)}
+.summary .est{margin-top:5px}
 .summary{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0}
 .summary>div{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
 .summary .big{font:600 30px/1 var(--notation);font-variant-numeric:tabular-nums}
@@ -2074,8 +2076,8 @@ var DRILL_MOVES = 12;                                      // the opening traine
 var DATA_VERSION = 2;
 var DRAW_CODES = ["agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"];
 var PHASE_NAMES = { o: "Opening", m: "Middlegame", e: "Endgame" };
-var KIND_WORD = { blunder: "Blunder", mistake: "Mistake", inaccuracy: "Inaccuracy" };
-var KIND_SIGN = { blunder: "??", mistake: "?", inaccuracy: "?!" };
+var KIND_WORD = { blunder: "Blunder", mistake: "Mistake", inaccuracy: "Inaccuracy", miss: "Miss" };
+var KIND_SIGN = { blunder: "??", mistake: "?", inaccuracy: "?!", miss: "?" };
 // Every move gets a class. `c` is the emblem colour, `tint` the square highlight, `t` the emblem text.
 var MOVE_CLASS = {
   brilliant:  { word: "Brilliant",  c: "#17A398", tint: "rgba(23,163,152,.55)", t: "!!" },
@@ -2086,9 +2088,11 @@ var MOVE_CLASS = {
   inaccuracy: { word: "Inaccuracy", c: "#D6B02A", tint: "rgba(214,176,42,.55)", t: "?!" },
   mistake:    { word: "Mistake",    c: "#E08A2B", tint: "rgba(224,138,43,.55)", t: "?" },
   blunder:    { word: "Blunder",    c: "#D2452F", tint: "rgba(210,69,47,.58)",  t: "??" },
+  miss:       { word: "Miss",       c: "#E0603F", tint: "rgba(224,96,63,.55)",  t: "✗" },      // a chance the opponent gave that went unused
+  forced:     { word: "Forced",     c: "#7C8A86", tint: "rgba(124,138,134,.5)", t: "→" },      // the only legal move
   mate:       { word: "Checkmate",  c: "#22312D", tint: "rgba(34,49,45,.45)",   t: "#" }
 };
-var KIND_CODE = { blunder: "b", mistake: "m", inaccuracy: "i", best: "s", great: "g", brilliant: "r" };      // how a class is stored in a saved analysis
+var KIND_CODE = { blunder: "b", mistake: "m", inaccuracy: "i", miss: "x", forced: "f", best: "s", great: "g", brilliant: "r" };      // how a class is stored in a saved analysis
 var COACH_IMG = window.COACH_IMG || "chess-bot-pfp.png";      // the coach's picture, next to this page
 var ARROW = { good: "#1F9D5C", bad: "#C8402C", other: "#3F7CB8" };
 var PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
@@ -2944,10 +2948,19 @@ function explainCore(fenBefore, playedUci, bestPv, replyPv, posBefore, posAfter,
     : " No material is lost at once; the damage is to your position."), t: "position" };
 }
 
+/* A saved analysis ("report", version 2). The Telegram bot writes the same shape, so each can read the other's.
+     v: 2, src: "app" (made here) or "bot"
+     wp       your winning chances (0-100) at every position: n+1 numbers for n moves
+     kinds    one letter per move: b blunder, m mistake, i inaccuracy, x miss, f forced, s best, g great, r brilliant, - other
+     phases   one letter per move: o opening, m middlegame, e endgame
+     moments  your blunders, mistakes and misses: {ply, kind, drop, best, bestSan, line, punish, ev0, ev1, missedMate, why, t, does}
+     ph       per phase {o, m, e}: your accuracy, moves, blunders and mistakes
+     acc, oppAcc, estRating {me, opp}, and the counts blunder, mistake, inaccuracy, miss, great, brilliant
+   Older analyses have no v; they still open, and are replaced when the game is analysed again. */
 async function analyseGame(g, onProgress, shouldStop) {
   var rp = replay(g.pgn);
   if (!rp || rp.sans.length < 4) throw new UserError("This game is too short to analyse.");
-  var eng = await getEngine(), ms = SPEEDS[state.speed] || 300, n = rp.sans.length, pos = [], meWhite = g.color === "white";
+  var eng = await getEngine(), ms = SPEEDS[state.speed] || 300, n = rp.sans.length, pos = [], deep = [], meWhite = g.color === "white";
   var stop = function () { if (shouldStop && shouldStop()) throw new UserError("Stopped."); };
   var whiteAt = function (k) { return rp.fens[k].split(" ")[1] === "w"; };
   var uciAt = function (k) { return rp.moves[k].from + rp.moves[k].to + (rp.moves[k].promotion || ""); };
@@ -2958,10 +2971,20 @@ async function analyseGame(g, onProgress, shouldStop) {
     return out;
   };
   var chances = function (k, p) { return whiteAt(k) ? winPct(p) : 100 - winPct(p); };      // for the side that moves in position k
-  var dropAt = function (k) { return pos[k].pv[0] === uciAt(k) ? 0 : Math.max(0, chances(k, pos[k]) - chances(k, pos[k + 1])); };
+  // A move is judged by comparing the engine's view before it with its view after it. Both views must
+  // come from an equally long look, or part of the difference is only the extra depth. pos holds the
+  // first look at every position and deep the closer look at some. The closer looks are used for a
+  // move only when both of its positions have one (or when the move is the closer look's first
+  // choice, which needs no comparison).
+  var views = function (k) {
+    if (deep[k] && deep[k + 1]) return [deep[k], deep[k + 1]];
+    if (deep[k] && deep[k].pv[0] === uciAt(k)) return [deep[k], pos[k + 1]];
+    return [pos[k], pos[k + 1]];
+  };
+  var dropAt = function (k) { var v = views(k); return v[0].pv[0] === uciAt(k) ? 0 : Math.max(0, chances(k, v[0]) - chances(k, v[1])); };
   var mateMissed = function (k) {
-    var s = whiteAt(k) ? 1 : -1;
-    return pos[k].mate !== null && pos[k].mate * s > 0 && !(pos[k + 1].mate !== null && pos[k + 1].mate * s > 0) && pos[k].pv[0] !== uciAt(k);
+    var v = views(k), s = whiteAt(k) ? 1 : -1;
+    return v[0].mate !== null && v[0].mate * s > 0 && !(v[1].mate !== null && v[1].mate * s > 0) && v[0].pv[0] !== uciAt(k);
   };
   var retakes = function (k) { return k > 0 && /x/.test(rp.sans[k - 1]) && rp.moves[k - 1].to === rp.moves[k].to; };
   var offers = function (k) { return offersPiece(rp.fens[k], rp.fens[k + 1], rp.moves[k].to); };
@@ -2978,59 +3001,61 @@ async function analyseGame(g, onProgress, shouldStop) {
     }
     if (onProgress) onProgress(i / n * 0.8, { ply: Math.min(i + 1, n), n: n });
   }
-  // Second pass: a longer look, with the two best moves side by side, at the moves that matter most:
-  // your mistakes first (so the explanation rests on a deeper line), then your candidates for a great move.
-  var deepMs = Math.min(2500, ms * 2), budget = saved + n * ms * 0.12, jobs = [];
+  // Second pass: a longer look, with the two best moves side by side, at the moves that matter most.
+  // Your mistakes come first (so the explanation rests on a deeper line), then your candidates for a
+  // great move, then the same for your opponent: their mistakes decide whether your next move was a miss.
+  var deepMs = Math.min(2500, ms * 2), budget = saved + n * ms * 0.15, jobs = [];
   for (i = 0; i < n; i++) {
-    if (whiteAt(i) !== meWhite) continue;
-    var d0 = dropAt(i);
-    if (d0 >= MISTAKE || mateMissed(i)) jobs.push({ i: i, bad: true, rank: 1000 + d0, cost: deepMs * 2 });
+    var own = whiteAt(i) === meWhite, d0 = dropAt(i);
+    if (d0 >= MISTAKE || mateMissed(i)) jobs.push({ i: i, bad: true, own: own, rank: (own ? 1000 : 400) + d0, cost: deepMs * 2 });
     else if (pos[i].pv[0] === uciAt(i) && !isBook(rp.sans, i + 1) && !retakes(i) && chances(i, pos[i]) < 95) {
       var rank = (offers(i) ? 500 : 0) + (i > 0 && dropAt(i - 1) >= MISTAKE ? 200 : 0) + (/[x+]/.test(rp.sans[i]) ? 50 : 0);
-      if (rank) jobs.push({ i: i, bad: false, rank: rank, cost: deepMs });
+      if (rank) jobs.push({ i: i, bad: false, own: own, rank: own ? rank : rank / 2, cost: deepMs });
     }
   }
   jobs.sort(function (a, b) { return b.rank - a.rank; });
   var chosen = [], badTaken = 0;
   jobs.forEach(function (j) {
-    if (j.cost > budget && !(j.bad && badTaken < 2)) return;      // the two worst mistakes always get their closer look
-    budget -= j.cost; chosen.push(j); if (j.bad) badTaken++;
+    if (j.cost > budget && !(j.bad && j.own && badTaken < 2)) return;      // your two worst mistakes always get their closer look
+    budget -= j.cost; chosen.push(j); if (j.bad && j.own) badTaken++;
   });
   for (var q = 0; q < chosen.length; q++) {
     stop();
-    var job = chosen[q];
-    pos[job.i] = await look(job.i, deepMs, 2);
-    if (job.bad && !(job.i + 1 === n && rp.over)) pos[job.i + 1] = await look(job.i + 1, deepMs);
+    var job = chosen[q], k = job.i;
+    deep[k] = await look(k, deepMs, 2);
+    // The position after the move gets the same closer look whenever the two are going to be compared.
+    if ((job.bad || deep[k].pv[0] !== uciAt(k)) && !deep[k + 1]) deep[k + 1] = k + 1 === n && rp.over ? pos[k + 1] : await look(k + 1, deepMs);
     if (onProgress) onProgress(0.8 + 0.2 * (q + 1) / chosen.length, { deep: true });
   }
   var phase = "o", plies = [], moments = [];
   for (i = 0; i < n; i++) {
     phase = phaseAt(rp.fens[i], phase);
-    var white = whiteAt(i);
-    var before = chances(i, pos[i]), after = chances(i, pos[i + 1]);
+    var white = whiteAt(i), v = views(i), p0 = v[0], p1 = v[1];
+    var before = chances(i, p0), after = chances(i, p1);
     var played = uciAt(i);
-    var best = pos[i].pv[0] || "";
+    var best = p0.pv[0] || "";
     var drop = best === played ? 0 : Math.max(0, before - after);
     var acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669));
-    var missedMate = mateMissed(i);
-    var kind = drop >= BLUNDER ? "blunder" : (drop >= MISTAKE || missedMate) ? "mistake" : drop >= INACCURACY ? "inaccuracy" : best === played ? "best" : "";
+    var missedMate = mateMissed(i), prev = plies[i - 1];
+    var kind = classifyMove({ drop: drop, best: best === played, missedMate: missedMate, legal: new Chess(rp.fens[i]).moves().length,
+      gift: !!prev && (prev.kind === "blunder" || prev.kind === "mistake" || prev.kind === "miss"), was: prev ? 100 - prev.before : 0, after: after });
     // Great: the only move that keeps the position. Brilliant: a sacrifice that works. Both need the closer look above.
-    if (kind === "best" && white === meWhite && pos[i].alts && !isBook(rp.sans, i + 1) && !retakes(i)) {
-      var second = pos[i].alts[1], bp = uciToMove(pos[i].pv[1] || "");
+    if (kind === "best" && p0.alts && !isBook(rp.sans, i + 1) && !retakes(i)) {
+      var second = p0.alts[1], bp = uciToMove(p0.pv[1] || "");
       try {
-        if (offers(i) && after >= 45 && before < 92 && (tradeAlong(rp.fens[i], pos[i].pv, white, 3).balance <= -2 || (pos[i].pv[1] && bp.to !== rp.moves[i].to))) kind = "brilliant";
+        if (offers(i) && after >= 45 && before < 92 && (tradeAlong(rp.fens[i], p0.pv, white, 3).balance <= -2 || (p0.pv[1] && bp.to !== rp.moves[i].to))) kind = "brilliant";
         else if (second && before >= 30 && before - chances(i, second) >= MISTAKE + 2 && chances(i, second) < 75 && new Chess(rp.fens[i]).moves().length >= 3 &&
           !(/x/.test(rp.sans[i]) && exchange(gridOf(rp.fens[i]), rp.moves[i].to, white) > 0)) kind = "great";      // simply taking a loose piece is not a great move
       } catch (e) {}
     }
-    plies.push({ white: white, phase: phase, acc: acc, drop: drop, kind: kind });
-    if (white === meWhite && (kind === "blunder" || kind === "mistake")) {
-      var bestSan = sanOf(rp.fens[i], best), mateIn = missedMate ? Math.abs(pos[i].mate) : 0, ex = { why: "", t: "" }, does = "";
-      try { ex = explain(rp.fens[i], played, pos[i].pv, pos[i + 1].pv, pos[i], pos[i + 1], meWhite, mateIn, bestSan); } catch (e) {}
-      try { if (bestSan && ex.why.indexOf(bestSan) < 0) does = bestDoes(rp.fens[i], played, pos[i].pv, pos[i + 1].pv, pos[i], pos[i + 1], meWhite); } catch (e) {}
+    plies.push({ white: white, phase: phase, acc: acc, drop: drop, kind: kind, before: before });
+    if (white === meWhite && (kind === "blunder" || kind === "mistake" || kind === "miss")) {
+      var bestSan = sanOf(rp.fens[i], best), mateIn = missedMate ? Math.abs(p0.mate) : 0, ex = { why: "", t: "" }, does = "";
+      try { ex = explain(rp.fens[i], played, p0.pv, p1.pv, p0, p1, meWhite, mateIn, bestSan); } catch (e) {}
+      try { if (bestSan && ex.why.indexOf(bestSan) < 0) does = bestDoes(rp.fens[i], played, p0.pv, p1.pv, p0, p1, meWhite); } catch (e) {}
       moments.push({ ply: i, kind: kind, drop: Math.round(drop), best: best, bestSan: bestSan,
-        line: lineSan(rp.fens[i], pos[i].pv, 4).join(" "), punish: sanOf(rp.fens[i + 1], pos[i + 1].pv[0]),
-        ev0: evalText(pos[i], meWhite ? 1 : -1), ev1: evalText(pos[i + 1], meWhite ? 1 : -1), missedMate: mateIn, why: ex.why, t: ex.t, does: does });
+        line: lineSan(rp.fens[i], p0.pv, 4).join(" "), punish: sanOf(rp.fens[i + 1], p1.pv[0]),
+        ev0: evalText(p0, meWhite ? 1 : -1), ev1: evalText(p1, meWhite ? 1 : -1), missedMate: mateIn, why: ex.why, t: ex.t, does: does });
     }
   }
   var mine = plies.filter(function (p) { return p.white === meWhite; }), theirs = plies.filter(function (p) { return p.white !== meWhite; });
@@ -3042,13 +3067,68 @@ async function analyseGame(g, onProgress, shouldStop) {
     ph[k] = { acc: avg(part), n: part.length, blunder: count(part, "blunder"), mistake: count(part, "mistake") };
   });
   return {
-    wp: pos.map(function (p) { return Math.round(meWhite ? winPct(p) : 100 - winPct(p)); }),     // your winning chances per position
+    v: 2, src: "app",
+    wp: pos.map(function (p, k) { p = deep[k] || p; return Math.round(meWhite ? winPct(p) : 100 - winPct(p)); }),     // your winning chances per position
     kinds: plies.map(function (p) { return KIND_CODE[p.kind] || "-"; }).join(""),
     phases: plies.map(function (p) { return p.phase; }).join(""),
     moments: moments, ph: ph, acc: avg(mine), oppAcc: avg(theirs),
-    blunder: count(mine, "blunder"), mistake: count(mine, "mistake"), inaccuracy: count(mine, "inaccuracy"),
-    great: count(mine, "great"), brilliant: count(mine, "brilliant")
+    blunder: count(mine, "blunder"), mistake: count(mine, "mistake"), inaccuracy: count(mine, "inaccuracy"), miss: count(mine, "miss"),
+    great: count(mine, "great"), brilliant: count(mine, "brilliant"),
+    estRating: { me: estRating(avg(mine), mine.length, g.ur), opp: estRating(avg(theirs), theirs.length, g.or) }
   };
+}
+/* The class of one move. bot.py has the same rule (classify_move), so both give a game the same classes.
+     drop: winning chances lost by the move, in points.   best: it was the engine's first choice.
+     legal: how many legal moves there were.
+     gift: the opponent's previous move was a mistake or a blunder.
+     was: the mover's chances before that previous move.   after: the mover's chances after this move.
+   Forced: there was nothing else to play.
+   Miss: the opponent slipped, and this move let the chance go without making things worse than they
+   were before the slip. A move that does make them worse is a mistake or a blunder as usual. */
+function classifyMove(m) {
+  if (m.legal === 1) return "forced";
+  var kind = m.drop >= BLUNDER ? "blunder" : (m.drop >= MISTAKE || m.missedMate) ? "mistake" : m.drop >= INACCURACY ? "inaccuracy" : m.best ? "best" : "";
+  if ((kind === "blunder" || kind === "mistake") && m.gift && m.after >= m.was - INACCURACY) return "miss";
+  return kind;
+}
+// Accuracy -> the rating that usually plays that accurately. Between two points the line is straight.
+var RATING_CURVE = [[0, 100], [30, 250], [50, 450], [60, 700], [70, 1000], [75, 1200], [80, 1450], [85, 1750], [90, 2100], [95, 2500], [98, 2800], [100, 3000]];
+// A rough guess at the rating a player performed at in one game, to the nearest 50, or null for a game
+// too short to say. It starts from the accuracy and is pulled part of the way towards the player's real
+// rating when that is known, because one game is little to go on. Same rule as est_rating in bot.py.
+function estRating(acc, moves, rating) {
+  if (acc === null || acc === undefined || moves < 8) return null;
+  acc = Math.max(0, Math.min(100, acc));
+  var played = RATING_CURVE[RATING_CURVE.length - 1][1];
+  for (var k = 1; k < RATING_CURVE.length; k++) {
+    var a = RATING_CURVE[k - 1], b = RATING_CURVE[k];
+    if (acc <= b[0]) { played = a[1] + (b[1] - a[1]) * (acc - a[0]) / (b[0] - a[0]); break; }
+  }
+  if (rating > 0) played = 0.6 * played + 0.4 * rating;
+  return Math.max(100, Math.min(3200, Math.round(played / 50) * 50));
+}
+// A report made by the Telegram bot holds the engine's lines but no explanation in words: only this page
+// writes those. Fill them in from the stored lines. Returns true if the report changed.
+function hydrateReport(g, rep, rp) {
+  if (!rep || rep.src !== "bot" || !rep.moments || !rp) return false;
+  var meWhite = g.color === "white", changed = false;
+  rep.moments.forEach(function (m) {
+    var mv = rp.moves[m.ply], fen = rp.fens[m.ply];
+    if (m.why || !m.pv || !m.pv.length || !mv || !fen) return;
+    var played = mv.from + mv.to + (mv.promotion || ""), s0 = m.s0 || {}, s1 = m.s1 || {};
+    var p0 = { cp: s0.cp === undefined ? null : s0.cp, mate: s0.mate === undefined ? null : s0.mate, pv: m.pv };
+    var p1 = { cp: s1.cp === undefined ? null : s1.cp, mate: s1.mate === undefined ? null : s1.mate, pv: m.rpv || [] };
+    if (p0.cp === null && p0.mate === null) p0.cp = 0;
+    if (p1.cp === null && p1.mate === null) p1.cp = 0;
+    var ex = { why: "", t: "" }, does = "";
+    try { ex = explain(fen, played, p0.pv, p1.pv, p0, p1, meWhite, m.missedMate || 0, m.bestSan); } catch (e) {}
+    try { if (m.bestSan && ex.why.indexOf(m.bestSan) < 0) does = bestDoes(fen, played, p0.pv, p1.pv, p0, p1, meWhite); } catch (e) {}
+    if (!ex.why) return;
+    m.why = ex.why; m.t = ex.t || ""; m.does = does || "";
+    delete m.pv; delete m.rpv; delete m.s0; delete m.s1;      // only needed to write the words
+    changed = true;
+  });
+  return changed;
 }
 function gradeMove(before, after, wasBest) {    // class of a move from your winning chances before and after it
   var drop = wasBest ? 0 : Math.max(0, before - after);
@@ -3666,7 +3746,7 @@ function renderPaste() {
     var result = res === "1/2-1/2" ? "draw" : (res === "1-0" || res === "0-1") ? ((res === "1-0") === (color === "white") ? "win" : "loss") : "draw";
     var g = { id: "pgn:" + Date.now(), end: nowSec(), color: color, code: "", result: result, local: 1,
       opp: tag(color === "white" ? "Black" : "White") || "opponent", ur: 0, or: 0, tc: "pasted", tcs: tag("TimeControl"),
-      opening: "Pasted game", family: "Unknown", pgn: movetext(raw), clk: clockTimes(raw) };
+      opening: bookInfo(rp.sans).name || "Pasted game", family: "Unknown", pgn: movetext(raw), clk: clockTimes(raw) };
     state.games.unshift(g); saveGames(); view.onclick = null; openGame(g.id);
   };
 }
@@ -3677,8 +3757,11 @@ function openGame(id, ply) {
   var rp = replay(g.pgn);
   if (!rp) { renderGames("This game couldn’t be read."); return; }
   if (state.train) { state.train.closed = true; state.train = null; }
-  state.game = { meta: g, sans: rp.sans, fens: rp.fens, moves: rp.moves, report: store.get("rep:" + g.id, null), ply: 0, showBest: false, busy: false, error: "" };
+  state.game = { meta: g, sans: rp.sans, fens: rp.fens, moves: rp.moves, report: store.get("rep:" + g.id, null), ply: 0, showBest: false, busy: false, error: "",
+    seen: {},           // your mistakes whose better move has been shown or found (index of the move -> true)
+    retry: null };      // set while you are trying to find the better move for one of them
   var G = state.game;
+  if (hydrateReport(g, G.report, rp)) saveReport(g, G.report);       // a report from the Telegram bot: write its explanations
   if (ply !== undefined) G.ply = Math.max(0, Math.min(ply, rp.sans.length));
   else if (G.report && G.report.moments.length) G.ply = G.report.moments[0].ply + 1;
   render(); window.scrollTo(0, 0);
@@ -3695,7 +3778,7 @@ async function runAnalysis() {
       if (bar) bar.style.width = Math.round(f * 100) + "%";
       if (text && at) text.textContent = at.deep ? "Taking a closer look at the key moments…" : "Checking move " + Math.ceil(at.ply / 2) + " of " + Math.ceil(at.n / 2) + "…";
     }, function () { return G.closed; });
-    saveReport(G.meta, rep); G.report = rep;
+    saveReport(G.meta, rep); G.report = rep; G.seen = {}; G.retry = null;
     if (rep.moments.length) G.ply = rep.moments[0].ply + 1;
   } catch (e) { G.error = e.message || "Analysis failed."; }
   G.busy = false;
@@ -3727,19 +3810,439 @@ function phaseBands(rep) {
     return '<div style="flex:' + counts[k] + ' 1 0"><div class="ph-name">' + PHASE_NAMES[k] + '</div><div class="ph-acc">' + (a === null ? "–" : Math.round(a) + "%") + '</div></div>';
   }).join("") + '</div>';
 }
-function kindOf(rep, i) { return { b: "blunder", m: "mistake", i: "inaccuracy" }[rep.kinds[i]] || ""; }
-// Opening theory: every move sequence taught in the courses counts as a "book" move.
-var bookSet = null;
-function isBook(sans, n) {                   // are the first n moves a known opening line?
-  if (!bookSet) { bookSet = {}; COURSES.forEach(function (c) { c.lines.forEach(function (l) { var m = l.m.split(" "); for (var k = 1; k <= m.length; k++) bookSet[m.slice(0, k).join(" ")] = 1; }); }); }
-  return n <= 16 && !!bookSet[sans.slice(0, n).join(" ")];
+function kindOf(rep, i) { return { b: "blunder", m: "mistake", i: "inaccuracy", x: "miss" }[rep.kinds[i]] || ""; }
+// Opening theory. Each entry is "ECO code|name|moves": a line of opening moves that is known theory.
+// Every move along such a line counts as a book move, and so does every line taught in the courses.
+var BOOK = [
+  "A00|Polish Opening|b4",
+  "A00|Grob Opening|g4",
+  "A00|Van Geet Opening|Nc3",
+  "A00|Hungarian Opening|g3",
+  "A00|Hungarian Opening|g3 d5 Bg2",
+  "A01|Nimzowitsch-Larsen Attack|b3",
+  "A01|Nimzowitsch-Larsen Attack: Modern Variation|b3 e5 Bb2 Nc6 e3",
+  "A01|Nimzowitsch-Larsen Attack: Classical Variation|b3 d5 Bb2",
+  "A02|Bird Opening|f4",
+  "A02|Bird Opening: From's Gambit|f4 e5",
+  "A03|Bird Opening: Dutch Variation|f4 d5 Nf3 Nf6",
+  "A04|Zukertort Opening|Nf3",
+  "A04|Zukertort Opening: Sicilian Invitation|Nf3 c5",
+  "A05|Zukertort Opening|Nf3 Nf6",
+  "A05|King's Indian Attack|Nf3 Nf6 g3",
+  "A06|Zukertort Opening: Queen's Pawn Defense|Nf3 d5",
+  "A07|King's Indian Attack|Nf3 d5 g3",
+  "A07|King's Indian Attack|Nf3 d5 g3 Nf6 Bg2",
+  "A09|Reti Opening|Nf3 d5 c4",
+  "A09|Reti Opening: Advance Variation|Nf3 d5 c4 d4",
+  "A09|Reti Gambit Accepted|Nf3 d5 c4 dxc4",
+  "A10|English Opening|c4",
+  "A10|English Opening: Anglo-Dutch Defense|c4 f5",
+  "A11|English Opening: Caro-Kann Defensive System|c4 c6",
+  "A13|English Opening: Agincourt Defense|c4 e6",
+  "A15|English Opening: Anglo-Indian Defense|c4 Nf6",
+  "A16|English Opening: Anglo-Indian Defense, Queen's Knight Variation|c4 Nf6 Nc3",
+  "A20|English Opening: King's English Variation|c4 e5",
+  "A21|English Opening: King's English, Reversed Sicilian|c4 e5 Nc3",
+  "A22|English Opening: King's English, Two Knights Variation|c4 e5 Nc3 Nf6",
+  "A25|English Opening: King's English, Closed Variation|c4 e5 Nc3 Nc6",
+  "A25|English Opening: King's English, Closed Variation|c4 e5 Nc3 Nc6 g3 g6 Bg2 Bg7",
+  "A28|English Opening: Four Knights Variation|c4 e5 Nc3 Nf6 Nf3 Nc6",
+  "A29|English Opening: Four Knights, Fianchetto Line|c4 e5 Nc3 Nf6 Nf3 Nc6 g3",
+  "A30|English Opening: Symmetrical Variation|c4 c5",
+  "A34|English Opening: Symmetrical Variation, Normal Variation|c4 c5 Nc3",
+  "A34|English Opening: Symmetrical Variation|c4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7",
+  "A40|Queen's Pawn Opening|d4",
+  "A40|Englund Gambit|d4 e5",
+  "A40|Englund Gambit|d4 e5 dxe5 Nc6 Nf3 Qe7",
+  "A40|Queen's Pawn Opening: Horwitz Defense|d4 e6",
+  "A40|Modern Defense|d4 g6",
+  "A41|Queen's Pawn Opening|d4 d6",
+  "A43|Old Benoni Defense|d4 c5",
+  "A45|Indian Defense|d4 Nf6",
+  "A45|Trompowsky Attack|d4 Nf6 Bg5",
+  "A45|London System|d4 Nf6 Bf4",
+  "A46|Indian Defense: Knights Variation|d4 Nf6 Nf3",
+  "A46|Torre Attack|d4 Nf6 Nf3 e6 Bg5",
+  "A46|London System|d4 Nf6 Nf3 e6 Bf4",
+  "A48|London System|d4 Nf6 Nf3 g6 Bf4",
+  "A48|London System|d4 Nf6 Nf3 g6 Bf4 Bg7 e3 O-O Be2 d6",
+  "A48|Torre Attack: Fianchetto Defense|d4 Nf6 Nf3 g6 Bg5",
+  "A50|Indian Defense: Normal Variation|d4 Nf6 c4",
+  "A51|Budapest Gambit|d4 Nf6 c4 e5",
+  "A52|Budapest Gambit|d4 Nf6 c4 e5 dxe5 Ng4",
+  "A53|Old Indian Defense|d4 Nf6 c4 d6",
+  "A56|Benoni Defense|d4 Nf6 c4 c5",
+  "A56|Benoni Defense|d4 Nf6 c4 c5 d5",
+  "A57|Benko Gambit|d4 Nf6 c4 c5 d5 b5",
+  "A58|Benko Gambit Accepted|d4 Nf6 c4 c5 d5 b5 cxb5 a6 bxa6",
+  "A60|Modern Benoni|d4 Nf6 c4 c5 d5 e6",
+  "A60|Modern Benoni|d4 Nf6 c4 c5 d5 e6 Nc3 exd5 cxd5 d6",
+  "A61|Modern Benoni|d4 Nf6 c4 c5 d5 e6 Nc3 exd5 cxd5 d6 Nf3 g6",
+  "A65|Modern Benoni: King's Pawn Line|d4 Nf6 c4 c5 d5 e6 Nc3 exd5 cxd5 d6 e4 g6",
+  "A80|Dutch Defense|d4 f5",
+  "A81|Dutch Defense: Fianchetto Attack|d4 f5 g3",
+  "A83|Dutch Defense: Staunton Gambit|d4 f5 e4",
+  "A84|Dutch Defense|d4 f5 c4",
+  "A86|Dutch Defense: Fianchetto Variation|d4 f5 c4 Nf6 g3",
+  "A87|Dutch Defense: Leningrad Variation|d4 f5 c4 Nf6 g3 g6 Bg2 Bg7 Nf3",
+  "A90|Dutch Defense: Classical Variation|d4 f5 c4 Nf6 g3 e6 Bg2",
+  "B00|King's Pawn Opening|e4",
+  "B00|Nimzowitsch Defense|e4 Nc6",
+  "B00|Nimzowitsch Defense|e4 Nc6 d4 d5",
+  "B00|Owen Defense|e4 b6",
+  "B00|Owen Defense|e4 b6 d4 Bb7",
+  "B00|St. George Defense|e4 a6",
+  "B01|Scandinavian Defense|e4 d5",
+  "B01|Scandinavian Defense|e4 d5 exd5",
+  "B01|Scandinavian Defense: Mieses-Kotroc Variation|e4 d5 exd5 Qxd5",
+  "B01|Scandinavian Defense: Main Line|e4 d5 exd5 Qxd5 Nc3 Qa5",
+  "B01|Scandinavian Defense: Main Line|e4 d5 exd5 Qxd5 Nc3 Qa5 d4 Nf6 Nf3 c6",
+  "B01|Scandinavian Defense: Gubinsky-Melts Defense|e4 d5 exd5 Qxd5 Nc3 Qd6",
+  "B01|Scandinavian Defense: Valencian Variation|e4 d5 exd5 Qxd5 Nc3 Qd8",
+  "B01|Scandinavian Defense: Modern Variation|e4 d5 exd5 Nf6",
+  "B01|Scandinavian Defense: Modern Variation|e4 d5 exd5 Nf6 d4 Nxd5",
+  "B02|Alekhine Defense|e4 Nf6",
+  "B02|Alekhine Defense|e4 Nf6 e5 Nd5",
+  "B03|Alekhine Defense|e4 Nf6 e5 Nd5 d4 d6",
+  "B04|Alekhine Defense: Modern Variation|e4 Nf6 e5 Nd5 d4 d6 Nf3",
+  "B06|Modern Defense|e4 g6",
+  "B06|Modern Defense|e4 g6 d4 Bg7",
+  "B06|Modern Defense|e4 g6 d4 Bg7 Nc3 d6",
+  "B07|Pirc Defense|e4 d6",
+  "B07|Pirc Defense|e4 d6 d4 Nf6",
+  "B07|Pirc Defense|e4 d6 d4 Nf6 Nc3 g6",
+  "B08|Pirc Defense: Classical Variation|e4 d6 d4 Nf6 Nc3 g6 Nf3",
+  "B08|Pirc Defense: Classical Variation|e4 d6 d4 Nf6 Nc3 g6 Nf3 Bg7 Be2 O-O O-O",
+  "B09|Pirc Defense: Austrian Attack|e4 d6 d4 Nf6 Nc3 g6 f4",
+  "B10|Caro-Kann Defense|e4 c6",
+  "B10|Caro-Kann Defense|e4 c6 d4",
+  "B11|Caro-Kann Defense: Two Knights Attack|e4 c6 Nc3 d5 Nf3",
+  "B12|Caro-Kann Defense|e4 c6 d4 d5",
+  "B12|Caro-Kann Defense: Fantasy Variation|e4 c6 d4 d5 f3",
+  "B12|Caro-Kann Defense: Advance Variation|e4 c6 d4 d5 e5",
+  "B12|Caro-Kann Defense: Advance Variation|e4 c6 d4 d5 e5 Bf5",
+  "B12|Caro-Kann Defense: Advance Variation, Short Variation|e4 c6 d4 d5 e5 Bf5 Nf3 e6 Be2",
+  "B12|Caro-Kann Defense: Advance Variation, Botvinnik-Carls Defense|e4 c6 d4 d5 e5 c5",
+  "B13|Caro-Kann Defense: Exchange Variation|e4 c6 d4 d5 exd5 cxd5",
+  "B13|Caro-Kann Defense: Exchange Variation|e4 c6 d4 d5 exd5 cxd5 Bd3 Nc6 c3",
+  "B13|Caro-Kann Defense: Panov Attack|e4 c6 d4 d5 exd5 cxd5 c4",
+  "B14|Caro-Kann Defense: Panov Attack|e4 c6 d4 d5 exd5 cxd5 c4 Nf6 Nc3 e6",
+  "B15|Caro-Kann Defense: Main Line|e4 c6 d4 d5 Nc3",
+  "B15|Caro-Kann Defense: Main Line|e4 c6 d4 d5 Nc3 dxe4 Nxe4",
+  "B15|Caro-Kann Defense: Main Line|e4 c6 d4 d5 Nd2 dxe4 Nxe4",
+  "B17|Caro-Kann Defense: Karpov Variation|e4 c6 d4 d5 Nc3 dxe4 Nxe4 Nd7",
+  "B18|Caro-Kann Defense: Classical Variation|e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5",
+  "B18|Caro-Kann Defense: Classical Variation|e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6",
+  "B19|Caro-Kann Defense: Classical Variation, Main Line|e4 c6 d4 d5 Nc3 dxe4 Nxe4 Bf5 Ng3 Bg6 h4 h6 Nf3 Nd7",
+  "B20|Sicilian Defense|e4 c5",
+  "B20|Sicilian Defense: Wing Gambit|e4 c5 b4",
+  "B20|Sicilian Defense: Bowdler Attack|e4 c5 Bc4",
+  "B21|Sicilian Defense: McDonnell Attack|e4 c5 f4",
+  "B21|Sicilian Defense: Smith-Morra Gambit|e4 c5 d4",
+  "B21|Sicilian Defense: Smith-Morra Gambit|e4 c5 d4 cxd4 c3",
+  "B21|Sicilian Defense: Smith-Morra Gambit Accepted|e4 c5 d4 cxd4 c3 dxc3 Nxc3",
+  "B22|Sicilian Defense: Alapin Variation|e4 c5 c3",
+  "B22|Sicilian Defense: Alapin Variation|e4 c5 c3 Nf6 e5 Nd5",
+  "B22|Sicilian Defense: Alapin Variation|e4 c5 c3 d5 exd5 Qxd5 d4",
+  "B23|Sicilian Defense: Closed|e4 c5 Nc3",
+  "B23|Sicilian Defense: Closed|e4 c5 Nc3 Nc6",
+  "B23|Sicilian Defense: Grand Prix Attack|e4 c5 Nc3 Nc6 f4",
+  "B24|Sicilian Defense: Closed, Fianchetto Variation|e4 c5 Nc3 Nc6 g3",
+  "B25|Sicilian Defense: Closed|e4 c5 Nc3 Nc6 g3 g6 Bg2 Bg7 d3 d6",
+  "B27|Sicilian Defense|e4 c5 Nf3",
+  "B27|Sicilian Defense: Hyperaccelerated Dragon|e4 c5 Nf3 g6",
+  "B28|Sicilian Defense: O'Kelly Variation|e4 c5 Nf3 a6",
+  "B29|Sicilian Defense: Nimzowitsch Variation|e4 c5 Nf3 Nf6",
+  "B30|Sicilian Defense: Old Sicilian|e4 c5 Nf3 Nc6",
+  "B30|Sicilian Defense: Old Sicilian|e4 c5 Nf3 Nc6 Bc4",
+  "B30|Sicilian Defense: Rossolimo Variation|e4 c5 Nf3 Nc6 Bb5",
+  "B31|Sicilian Defense: Rossolimo Variation, Fianchetto Variation|e4 c5 Nf3 Nc6 Bb5 g6",
+  "B32|Sicilian Defense: Open|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4",
+  "B32|Sicilian Defense: Löwenthal Variation|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 e5",
+  "B33|Sicilian Defense: Open|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3",
+  "B33|Sicilian Defense: Sveshnikov Variation|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5",
+  "B33|Sicilian Defense: Sveshnikov Variation|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 Nf6 Nc3 e5 Ndb5 d6",
+  "B34|Sicilian Defense: Accelerated Dragon|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6",
+  "B36|Sicilian Defense: Accelerated Dragon, Maróczy Bind|e4 c5 Nf3 Nc6 d4 cxd4 Nxd4 g6 c4",
+  "B40|Sicilian Defense: French Variation|e4 c5 Nf3 e6",
+  "B40|Sicilian Defense: French Variation, Open|e4 c5 Nf3 e6 d4 cxd4 Nxd4",
+  "B40|Sicilian Defense: French Variation, Open|e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nf6 Nc3",
+  "B41|Sicilian Defense: Kan Variation|e4 c5 Nf3 e6 d4 cxd4 Nxd4 a6",
+  "B44|Sicilian Defense: Taimanov Variation|e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nc6",
+  "B45|Sicilian Defense: Four Knights Variation|e4 c5 Nf3 e6 d4 cxd4 Nxd4 Nf6 Nc3 Nc6",
+  "B50|Sicilian Defense: Modern Variations|e4 c5 Nf3 d6",
+  "B50|Sicilian Defense: Modern Variations|e4 c5 Nf3 d6 Bc4",
+  "B50|Sicilian Defense: Modern Variations|e4 c5 Nf3 d6 Nc3",
+  "B50|Sicilian Defense: Delayed Alapin|e4 c5 Nf3 d6 c3",
+  "B51|Sicilian Defense: Moscow Variation|e4 c5 Nf3 d6 Bb5+",
+  "B52|Sicilian Defense: Moscow Variation|e4 c5 Nf3 d6 Bb5+ Bd7 Bxd7+ Qxd7",
+  "B53|Sicilian Defense: Chekhover Variation|e4 c5 Nf3 d6 d4 cxd4 Qxd4",
+  "B54|Sicilian Defense: Open|e4 c5 Nf3 d6 d4 cxd4 Nxd4",
+  "B56|Sicilian Defense: Open|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3",
+  "B56|Sicilian Defense: Classical Variation|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 Nc6",
+  "B60|Sicilian Defense: Richter-Rauzer Variation|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 Nc6 Bg5",
+  "B70|Sicilian Defense: Dragon Variation|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6",
+  "B72|Sicilian Defense: Dragon Variation|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7",
+  "B75|Sicilian Defense: Dragon Variation, Yugoslav Attack|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3",
+  "B76|Sicilian Defense: Dragon Variation, Yugoslav Attack|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 g6 Be3 Bg7 f3 O-O Qd2 Nc6",
+  "B80|Sicilian Defense: Scheveningen Variation|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 e6",
+  "B90|Sicilian Defense: Najdorf Variation|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6",
+  "B90|Sicilian Defense: Najdorf Variation, English Attack|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3",
+  "B90|Sicilian Defense: Najdorf Variation, English Attack|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be3 e5 Nb3",
+  "B90|Sicilian Defense: Najdorf Variation, Lipnitsky Attack|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bc4",
+  "B92|Sicilian Defense: Najdorf Variation, Opocensky Variation|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Be2",
+  "B94|Sicilian Defense: Najdorf Variation|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5",
+  "B96|Sicilian Defense: Najdorf Variation, Main Line|e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6 Bg5 e6 f4",
+  "C00|French Defense|e4 e6",
+  "C00|French Defense: King's Indian Attack|e4 e6 d3",
+  "C00|French Defense|e4 e6 d4",
+  "C00|French Defense|e4 e6 d4 d5",
+  "C01|French Defense: Exchange Variation|e4 e6 d4 d5 exd5 exd5",
+  "C01|French Defense: Exchange Variation|e4 e6 d4 d5 exd5 exd5 Nf3 Nf6 Bd3 Bd6",
+  "C02|French Defense: Advance Variation|e4 e6 d4 d5 e5",
+  "C02|French Defense: Advance Variation|e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3",
+  "C02|French Defense: Advance Variation|e4 e6 d4 d5 e5 c5 c3 Nc6 Nf3 Qb6",
+  "C03|French Defense: Tarrasch Variation|e4 e6 d4 d5 Nd2",
+  "C05|French Defense: Tarrasch Variation, Closed Variation|e4 e6 d4 d5 Nd2 Nf6",
+  "C05|French Defense: Tarrasch Variation, Closed Variation|e4 e6 d4 d5 Nd2 Nf6 e5 Nfd7",
+  "C07|French Defense: Tarrasch Variation, Open System|e4 e6 d4 d5 Nd2 c5",
+  "C10|French Defense: Paulsen Variation|e4 e6 d4 d5 Nc3",
+  "C10|French Defense: Rubinstein Variation|e4 e6 d4 d5 Nc3 dxe4",
+  "C10|French Defense: Rubinstein Variation|e4 e6 d4 d5 Nc3 dxe4 Nxe4",
+  "C11|French Defense: Classical Variation|e4 e6 d4 d5 Nc3 Nf6",
+  "C11|French Defense: Steinitz Variation|e4 e6 d4 d5 Nc3 Nf6 e5",
+  "C11|French Defense: Steinitz Variation|e4 e6 d4 d5 Nc3 Nf6 e5 Nfd7 f4 c5 Nf3 Nc6",
+  "C11|French Defense: Classical Variation|e4 e6 d4 d5 Nc3 Nf6 Bg5",
+  "C12|French Defense: McCutcheon Variation|e4 e6 d4 d5 Nc3 Nf6 Bg5 Bb4",
+  "C13|French Defense: Classical Variation|e4 e6 d4 d5 Nc3 Nf6 Bg5 Be7",
+  "C15|French Defense: Winawer Variation|e4 e6 d4 d5 Nc3 Bb4",
+  "C16|French Defense: Winawer Variation, Advance Variation|e4 e6 d4 d5 Nc3 Bb4 e5",
+  "C18|French Defense: Winawer Variation, Main Line|e4 e6 d4 d5 Nc3 Bb4 e5 c5 a3 Bxc3+ bxc3",
+  "C20|King's Pawn Game|e4 e5",
+  "C20|King's Pawn Game: Wayward Queen Attack|e4 e5 Qh5",
+  "C20|King's Pawn Game: Wayward Queen Attack|e4 e5 Qh5 Nc6 Bc4 g6 Qf3 Nf6",
+  "C21|Center Game|e4 e5 d4",
+  "C21|Center Game|e4 e5 d4 exd4",
+  "C21|Danish Gambit|e4 e5 d4 exd4 c3",
+  "C22|Center Game: Normal Variation|e4 e5 d4 exd4 Qxd4 Nc6",
+  "C23|Bishop's Opening|e4 e5 Bc4",
+  "C23|Bishop's Opening|e4 e5 Bc4 Bc5",
+  "C23|Bishop's Opening|e4 e5 Bc4 Nc6",
+  "C24|Bishop's Opening: Berlin Defense|e4 e5 Bc4 Nf6",
+  "C24|Bishop's Opening: Berlin Defense|e4 e5 Bc4 Nf6 d3",
+  "C25|Vienna Game|e4 e5 Nc3",
+  "C25|Vienna Game: Max Lange Defense|e4 e5 Nc3 Nc6",
+  "C26|Vienna Game: Falkbeer Variation|e4 e5 Nc3 Nf6",
+  "C26|Vienna Game: Stanley Variation|e4 e5 Nc3 Nf6 Bc4",
+  "C29|Vienna Gambit|e4 e5 Nc3 Nf6 f4",
+  "C29|Vienna Gambit|e4 e5 Nc3 Nf6 f4 d5 fxe5 Nxe4",
+  "C30|King's Gambit|e4 e5 f4",
+  "C30|King's Gambit Declined: Classical Variation|e4 e5 f4 Bc5",
+  "C31|King's Gambit Declined: Falkbeer Countergambit|e4 e5 f4 d5",
+  "C33|King's Gambit Accepted|e4 e5 f4 exf4",
+  "C33|King's Gambit Accepted: Bishop's Gambit|e4 e5 f4 exf4 Bc4",
+  "C34|King's Gambit Accepted: King's Knight Gambit|e4 e5 f4 exf4 Nf3",
+  "C40|King's Knight Opening|e4 e5 Nf3",
+  "C40|Latvian Gambit|e4 e5 Nf3 f5",
+  "C40|Elephant Gambit|e4 e5 Nf3 d5",
+  "C40|Damiano Defense|e4 e5 Nf3 f6",
+  "C41|Philidor Defense|e4 e5 Nf3 d6",
+  "C41|Philidor Defense|e4 e5 Nf3 d6 d4",
+  "C41|Philidor Defense|e4 e5 Nf3 d6 d4 exd4 Nxd4",
+  "C41|Philidor Defense|e4 e5 Nf3 d6 Bc4",
+  "C42|Petrov's Defense|e4 e5 Nf3 Nf6",
+  "C42|Petrov's Defense|e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4",
+  "C42|Petrov's Defense: Classical Attack|e4 e5 Nf3 Nf6 Nxe5 d6 Nf3 Nxe4 d4 d5 Bd3",
+  "C42|Petrov's Defense: Three Knights Game|e4 e5 Nf3 Nf6 Nc3",
+  "C43|Petrov's Defense: Steinitz Attack|e4 e5 Nf3 Nf6 d4",
+  "C44|King's Knight Opening: Normal Variation|e4 e5 Nf3 Nc6",
+  "C44|Ponziani Opening|e4 e5 Nf3 Nc6 c3",
+  "C44|Scotch Game|e4 e5 Nf3 Nc6 d4",
+  "C44|Scotch Game|e4 e5 Nf3 Nc6 d4 exd4",
+  "C44|Scotch Game: Scotch Gambit|e4 e5 Nf3 Nc6 d4 exd4 Bc4",
+  "C45|Scotch Game|e4 e5 Nf3 Nc6 d4 exd4 Nxd4",
+  "C45|Scotch Game: Classical Variation|e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Bc5",
+  "C45|Scotch Game: Schmidt Variation|e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6",
+  "C45|Scotch Game: Mieses Variation|e4 e5 Nf3 Nc6 d4 exd4 Nxd4 Nf6 Nxc6 bxc6 e5",
+  "C46|Three Knights Opening|e4 e5 Nf3 Nc6 Nc3",
+  "C47|Four Knights Game|e4 e5 Nf3 Nc6 Nc3 Nf6",
+  "C47|Four Knights Game: Scotch Variation|e4 e5 Nf3 Nc6 Nc3 Nf6 d4",
+  "C47|Four Knights Game: Scotch Variation|e4 e5 Nf3 Nc6 Nc3 Nf6 d4 exd4 Nxd4",
+  "C48|Four Knights Game: Spanish Variation|e4 e5 Nf3 Nc6 Nc3 Nf6 Bb5",
+  "C50|Italian Game|e4 e5 Nf3 Nc6 Bc4",
+  "C50|Italian Game: Hungarian Defense|e4 e5 Nf3 Nc6 Bc4 Be7",
+  "C50|Italian Game: Blackburne-Kostić Gambit|e4 e5 Nf3 Nc6 Bc4 Nd4",
+  "C50|Italian Game: Anti-Fried Liver Defense|e4 e5 Nf3 Nc6 Bc4 h6",
+  "C50|Italian Game: Giuoco Piano|e4 e5 Nf3 Nc6 Bc4 Bc5",
+  "C50|Italian Game: Giuoco Pianissimo|e4 e5 Nf3 Nc6 Bc4 Bc5 d3",
+  "C50|Italian Game: Giuoco Pianissimo|e4 e5 Nf3 Nc6 Bc4 Bc5 d3 Nf6 Nc3 d6",
+  "C50|Italian Game: Giuoco Pianissimo|e4 e5 Nf3 Nc6 Bc4 Bc5 Nc3 Nf6 d3",
+  "C50|Italian Game: Giuoco Piano|e4 e5 Nf3 Nc6 Bc4 Bc5 O-O Nf6 d3",
+  "C51|Italian Game: Evans Gambit|e4 e5 Nf3 Nc6 Bc4 Bc5 b4",
+  "C52|Italian Game: Evans Gambit Accepted|e4 e5 Nf3 Nc6 Bc4 Bc5 b4 Bxb4 c3 Ba5",
+  "C53|Italian Game: Classical Variation|e4 e5 Nf3 Nc6 Bc4 Bc5 c3",
+  "C54|Italian Game: Classical Variation, Giuoco Pianissimo|e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3",
+  "C54|Italian Game: Classical Variation, Giuoco Pianissimo|e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d3 d6 O-O",
+  "C54|Italian Game: Classical Variation, Center Attack|e4 e5 Nf3 Nc6 Bc4 Bc5 c3 Nf6 d4 exd4 cxd4 Bb4+",
+  "C55|Italian Game: Two Knights Defense|e4 e5 Nf3 Nc6 Bc4 Nf6",
+  "C55|Italian Game: Two Knights Defense, Modern Bishop's Opening|e4 e5 Nf3 Nc6 Bc4 Nf6 d3",
+  "C55|Italian Game: Two Knights Defense, Modern Bishop's Opening|e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Bc5",
+  "C55|Italian Game: Two Knights Defense, Modern Bishop's Opening|e4 e5 Nf3 Nc6 Bc4 Nf6 d3 Be7",
+  "C55|Italian Game: Four Knights Variation|e4 e5 Nf3 Nc6 Bc4 Nf6 Nc3",
+  "C55|Italian Game: Scotch Gambit|e4 e5 Nf3 Nc6 Bc4 Nf6 d4 exd4",
+  "C57|Italian Game: Two Knights Defense, Knight Attack|e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5",
+  "C57|Italian Game: Two Knights Defense, Knight Attack|e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5",
+  "C57|Italian Game: Two Knights Defense, Fried Liver Attack|e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Nxd5 Nxf7",
+  "C58|Italian Game: Two Knights Defense, Polerio Defense|e4 e5 Nf3 Nc6 Bc4 Nf6 Ng5 d5 exd5 Na5",
+  "C60|Ruy Lopez|e4 e5 Nf3 Nc6 Bb5",
+  "C60|Ruy Lopez: Cozio Defense|e4 e5 Nf3 Nc6 Bb5 Nge7",
+  "C61|Ruy Lopez: Bird Variation|e4 e5 Nf3 Nc6 Bb5 Nd4",
+  "C62|Ruy Lopez: Steinitz Defense|e4 e5 Nf3 Nc6 Bb5 d6",
+  "C63|Ruy Lopez: Schliemann Defense|e4 e5 Nf3 Nc6 Bb5 f5",
+  "C64|Ruy Lopez: Classical Variation|e4 e5 Nf3 Nc6 Bb5 Bc5",
+  "C65|Ruy Lopez: Berlin Defense|e4 e5 Nf3 Nc6 Bb5 Nf6",
+  "C65|Ruy Lopez: Berlin Defense|e4 e5 Nf3 Nc6 Bb5 Nf6 d3",
+  "C67|Ruy Lopez: Berlin Defense, Rio Gambit Accepted|e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4",
+  "C67|Ruy Lopez: Berlin Defense, Berlin Wall|e4 e5 Nf3 Nc6 Bb5 Nf6 O-O Nxe4 d4 Nd6 Bxc6 dxc6 dxe5 Nf5 Qxd8+ Kxd8",
+  "C68|Ruy Lopez: Exchange Variation|e4 e5 Nf3 Nc6 Bb5 a6 Bxc6",
+  "C68|Ruy Lopez: Exchange Variation|e4 e5 Nf3 Nc6 Bb5 a6 Bxc6 dxc6 O-O",
+  "C70|Ruy Lopez: Morphy Defense|e4 e5 Nf3 Nc6 Bb5 a6 Ba4",
+  "C77|Ruy Lopez: Morphy Defense|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6",
+  "C77|Ruy Lopez: Morphy Defense, Anderssen Variation|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 d3",
+  "C78|Ruy Lopez: Morphy Defense|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O",
+  "C78|Ruy Lopez: Morphy Defense, Arkhangelsk Variation|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O b5 Bb3 Bb7",
+  "C80|Ruy Lopez: Open Variation|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Nxe4",
+  "C84|Ruy Lopez: Closed|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7",
+  "C84|Ruy Lopez: Closed|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3",
+  "C88|Ruy Lopez: Closed|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O",
+  "C89|Ruy Lopez: Marshall Attack|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 O-O c3 d5",
+  "C92|Ruy Lopez: Closed, Main Line|e4 e5 Nf3 Nc6 Bb5 a6 Ba4 Nf6 O-O Be7 Re1 b5 Bb3 d6 c3 O-O h3",
+  "D00|Queen's Pawn Game|d4 d5",
+  "D00|London System|d4 d5 Bf4",
+  "D00|London System|d4 d5 Bf4 Nf6 e3",
+  "D00|London System|d4 d5 Bf4 Nf6 e3 e6 Nf3 c5 c3 Nc6 Nbd2",
+  "D00|London System|d4 d5 Bf4 Nf6 e3 c5 c3 Nc6 Nd2",
+  "D00|London System|d4 d5 Bf4 c5 e3 Nc6 c3",
+  "D00|Queen's Pawn Game: Chigorin Variation|d4 d5 Nc3",
+  "D00|Queen's Pawn Game: Jobava London System|d4 d5 Nc3 Nf6 Bf4",
+  "D00|Blackmar-Diemer Gambit|d4 d5 e4",
+  "D00|Blackmar-Diemer Gambit|d4 d5 e4 dxe4 Nc3 Nf6 f3",
+  "D01|Veresov Attack|d4 d5 Nc3 Nf6 Bg5",
+  "D02|Queen's Pawn Game: Zukertort Variation|d4 d5 Nf3",
+  "D02|Queen's Pawn Game: Symmetrical Variation|d4 d5 Nf3 Nf6",
+  "D02|London System|d4 d5 Nf3 Nf6 Bf4",
+  "D02|London System|d4 d5 Nf3 Nf6 Bf4 c5 e3 Nc6 c3",
+  "D02|London System|d4 d5 Nf3 Nf6 Bf4 e6 e3 Bd6",
+  "D02|London System|d4 Nf6 Nf3 d5 Bf4",
+  "D03|Torre Attack|d4 d5 Nf3 Nf6 Bg5",
+  "D04|Queen's Pawn Game: Colle System|d4 d5 Nf3 Nf6 e3",
+  "D05|Queen's Pawn Game: Colle System|d4 d5 Nf3 Nf6 e3 e6 Bd3 c5 c3",
+  "D06|Queen's Gambit|d4 d5 c4",
+  "D06|Queen's Gambit|d4 d5 Nf3 Nf6 c4",
+  "D07|Queen's Gambit Declined: Chigorin Defense|d4 d5 c4 Nc6",
+  "D08|Queen's Gambit Declined: Albin Countergambit|d4 d5 c4 e5",
+  "D08|Queen's Gambit Declined: Albin Countergambit|d4 d5 c4 e5 dxe5 d4",
+  "D10|Slav Defense|d4 d5 c4 c6",
+  "D10|Slav Defense: Exchange Variation|d4 d5 c4 c6 cxd5 cxd5",
+  "D10|Slav Defense|d4 d5 c4 c6 Nc3",
+  "D11|Slav Defense: Modern Line|d4 d5 c4 c6 Nf3 Nf6",
+  "D12|Slav Defense: Quiet Variation|d4 d5 c4 c6 Nf3 Nf6 e3 Bf5",
+  "D15|Slav Defense: Three Knights Variation|d4 d5 c4 c6 Nf3 Nf6 Nc3",
+  "D16|Slav Defense: Alapin Variation|d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4",
+  "D17|Slav Defense: Czech Variation|d4 d5 c4 c6 Nf3 Nf6 Nc3 dxc4 a4 Bf5",
+  "D20|Queen's Gambit Accepted|d4 d5 c4 dxc4",
+  "D20|Queen's Gambit Accepted: Central Variation|d4 d5 c4 dxc4 e4",
+  "D20|Queen's Gambit Accepted: Old Variation|d4 d5 c4 dxc4 e3",
+  "D21|Queen's Gambit Accepted: Normal Variation|d4 d5 c4 dxc4 Nf3",
+  "D25|Queen's Gambit Accepted: Normal Variation|d4 d5 c4 dxc4 Nf3 Nf6 e3",
+  "D27|Queen's Gambit Accepted: Classical Defense|d4 d5 c4 dxc4 Nf3 Nf6 e3 e6 Bxc4 c5 O-O a6",
+  "D30|Queen's Gambit Declined|d4 d5 c4 e6",
+  "D30|Queen's Gambit Declined|d4 d5 c4 e6 Nf3 Nf6",
+  "D31|Queen's Gambit Declined: Queen's Knight Variation|d4 d5 c4 e6 Nc3",
+  "D31|Queen's Gambit Declined: Charousek Variation|d4 d5 c4 e6 Nc3 Be7",
+  "D32|Tarrasch Defense|d4 d5 c4 e6 Nc3 c5",
+  "D34|Tarrasch Defense: Main Line|d4 d5 c4 e6 Nc3 c5 cxd5 exd5 Nf3 Nc6 g3 Nf6 Bg2 Be7",
+  "D35|Queen's Gambit Declined: Normal Defense|d4 d5 c4 e6 Nc3 Nf6",
+  "D35|Queen's Gambit Declined: Exchange Variation|d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5",
+  "D35|Queen's Gambit Declined: Exchange Variation|d4 d5 c4 e6 Nc3 Nf6 cxd5 exd5 Bg5",
+  "D37|Queen's Gambit Declined: Three Knights Variation|d4 d5 c4 e6 Nc3 Nf6 Nf3",
+  "D37|Queen's Gambit Declined: Harrwitz Attack|d4 d5 c4 e6 Nc3 Nf6 Nf3 Be7 Bf4",
+  "D38|Queen's Gambit Declined: Ragozin Defense|d4 d5 c4 e6 Nc3 Nf6 Nf3 Bb4",
+  "D43|Semi-Slav Defense|d4 d5 c4 e6 Nc3 Nf6 Nf3 c6",
+  "D43|Semi-Slav Defense|d4 d5 c4 c6 Nf3 Nf6 Nc3 e6",
+  "D45|Semi-Slav Defense: Normal Variation|d4 d5 c4 c6 Nf3 Nf6 Nc3 e6 e3",
+  "D45|Semi-Slav Defense: Normal Variation|d4 d5 c4 e6 Nc3 Nf6 Nf3 c6 e3",
+  "D50|Queen's Gambit Declined: Modern Variation|d4 d5 c4 e6 Nc3 Nf6 Bg5",
+  "D51|Queen's Gambit Declined: Modern Variation, Knight Defense|d4 d5 c4 e6 Nc3 Nf6 Bg5 Nbd7",
+  "D53|Queen's Gambit Declined: Modern Variation|d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7",
+  "D53|Queen's Gambit Declined: Modern Variation|d4 d5 c4 e6 Nc3 Nf6 Bg5 Be7 e3 O-O Nf3",
+  "D70|Neo-Grünfeld Defense|d4 Nf6 c4 g6 f3 d5",
+  "D80|Grünfeld Defense|d4 Nf6 c4 g6 Nc3 d5",
+  "D85|Grünfeld Defense: Exchange Variation|d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5",
+  "D85|Grünfeld Defense: Exchange Variation|d4 Nf6 c4 g6 Nc3 d5 cxd5 Nxd5 e4 Nxc3 bxc3 Bg7",
+  "D90|Grünfeld Defense: Three Knights Variation|d4 Nf6 c4 g6 Nc3 d5 Nf3",
+  "D96|Grünfeld Defense: Russian Variation|d4 Nf6 c4 g6 Nc3 d5 Nf3 Bg7 Qb3",
+  "E00|Indian Defense|d4 Nf6 c4 e6",
+  "E00|Catalan Opening|d4 Nf6 c4 e6 g3",
+  "E01|Catalan Opening: Closed|d4 Nf6 c4 e6 g3 d5 Bg2",
+  "E04|Catalan Opening: Open Defense|d4 Nf6 c4 e6 g3 d5 Bg2 dxc4 Nf3",
+  "E06|Catalan Opening: Closed|d4 Nf6 c4 e6 g3 d5 Bg2 Be7 Nf3",
+  "E10|Indian Defense: Anti-Nimzo-Indian|d4 Nf6 c4 e6 Nf3",
+  "E10|Indian Defense: Anti-Nimzo-Indian|d4 Nf6 c4 e6 Nf3 d5",
+  "E11|Bogo-Indian Defense|d4 Nf6 c4 e6 Nf3 Bb4+",
+  "E12|Queen's Indian Defense|d4 Nf6 c4 e6 Nf3 b6",
+  "E12|Queen's Indian Defense: Petrosian Variation|d4 Nf6 c4 e6 Nf3 b6 a3",
+  "E15|Queen's Indian Defense: Fianchetto Variation|d4 Nf6 c4 e6 Nf3 b6 g3",
+  "E17|Queen's Indian Defense: Fianchetto Variation|d4 Nf6 c4 e6 Nf3 b6 g3 Bb7 Bg2 Be7",
+  "E20|Nimzo-Indian Defense|d4 Nf6 c4 e6 Nc3 Bb4",
+  "E21|Nimzo-Indian Defense: Three Knights Variation|d4 Nf6 c4 e6 Nc3 Bb4 Nf3",
+  "E24|Nimzo-Indian Defense: Sämisch Variation|d4 Nf6 c4 e6 Nc3 Bb4 a3 Bxc3+ bxc3",
+  "E32|Nimzo-Indian Defense: Classical Variation|d4 Nf6 c4 e6 Nc3 Bb4 Qc2",
+  "E40|Nimzo-Indian Defense: Normal Line|d4 Nf6 c4 e6 Nc3 Bb4 e3",
+  "E41|Nimzo-Indian Defense: Hübner Variation|d4 Nf6 c4 e6 Nc3 Bb4 e3 c5",
+  "E46|Nimzo-Indian Defense: Normal Line|d4 Nf6 c4 e6 Nc3 Bb4 e3 O-O",
+  "E60|King's Indian Defense|d4 Nf6 c4 g6",
+  "E60|King's Indian Defense: Fianchetto Variation|d4 Nf6 c4 g6 Nf3 Bg7 g3",
+  "E61|King's Indian Defense|d4 Nf6 c4 g6 Nc3 Bg7",
+  "E70|King's Indian Defense: Normal Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4",
+  "E70|King's Indian Defense: Normal Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6",
+  "E73|King's Indian Defense: Normal Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Be2 O-O",
+  "E76|King's Indian Defense: Four Pawns Attack|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f4",
+  "E80|King's Indian Defense: Sämisch Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3",
+  "E81|King's Indian Defense: Sämisch Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 f3 O-O Be3",
+  "E90|King's Indian Defense: Normal Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3",
+  "E91|King's Indian Defense: Orthodox Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2",
+  "E92|King's Indian Defense: Orthodox Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5",
+  "E94|King's Indian Defense: Orthodox Variation|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O",
+  "E97|King's Indian Defense: Orthodox Variation, Aronin-Taimanov Defense|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6",
+  "E98|King's Indian Defense: Orthodox Variation, Classical System|d4 Nf6 c4 g6 Nc3 Bg7 e4 d6 Nf3 O-O Be2 e5 O-O Nc6 d5 Ne7 Ne1"
+];
+var bookRoot = null;
+function bookTree() {                         // the lines as a tree: one branch per move; "$" holds the name of the opening reached
+  if (bookRoot) return bookRoot;
+  var root = Object.create(null);
+  var add = function (moves, name) {
+    var node = root;
+    moves.forEach(function (san) { node = node[san] || (node[san] = Object.create(null)); });
+    if (name && !node.$) node.$ = name;
+  };
+  BOOK.forEach(function (row) { var p = row.split("|"); add(p[2].split(" "), p[0] + " " + p[1]); });
+  COURSES.forEach(function (c) { c.lines.forEach(function (l) { add(l.m.split(" "), ""); }); });
+  return (bookRoot = root);
 }
+// How far a game follows known theory: n of its first moves are book; eco and name say which opening that is.
+function bookInfo(sans) {
+  var node = bookTree(), n = 0, name = "";
+  while (n < sans.length && node[sans[n]]) { node = node[sans[n]]; n++; if (node.$) name = node.$; }
+  return { n: n, eco: name.slice(0, 3), name: name.slice(4) };
+}
+function isBook(sans, n) { return n >= 1 && n <= bookInfo(sans).n; }      // are the first n moves a known opening line?
 // The class of move i in an analysed game: mate, a bad class, book, best or good.
 function moveClass(sans, rep, i) {
   if (/#/.test(sans[i])) return "mate";
   var bad = kindOf(rep, i); if (bad) return bad;
   if (isBook(sans, i + 1)) return "book";
-  return { s: "best", g: "great", r: "brilliant" }[rep.kinds[i]] || "good";
+  return { s: "best", g: "great", r: "brilliant", f: "forced" }[rep.kinds[i]] || "good";
 }
 // The kinds of mistake a move can be, grouped the way a coach would talk about them.
 var MISTAKE_GROUPS = {
@@ -3807,10 +4310,10 @@ function coachNotes(G) {
     }
   }
   // the best moves you found
-  var stars = [];
-  rep.kinds.split("").forEach(function (k, j) { if ((k === "r" || k === "g") && G.fens[j]) stars.push(esc(moveNo(G.fens[j]) + " " + G.sans[j]) + (k === "r" ? "!!" : "!")); });
-  if (stars.length) notes.push(["up", (rep.kinds.indexOf("r") >= 0 ? pick(g.id + "s", ["A brilliant find: ", "This deserves a second look: "]) : pick(g.id + "s", ["Well found: ", "A move to be proud of: ", "Sharp play: "])) +
-    '<b class="num">' + listText(stars.slice(0, 3)) + "</b>. " + (rep.kinds.indexOf("r") >= 0 ? "Giving up material there was exactly right." : stars.length === 1 ? "It was the only move that kept the position." : "Each was the only move that kept the position.")]);
+  var stars = [], mineFirst = g.color === "white" ? 0 : 1, brilliant = false;
+  rep.kinds.split("").forEach(function (k, j) { if (j % 2 === mineFirst && k === "r") brilliant = true; if (j % 2 === mineFirst && (k === "r" || k === "g") && G.fens[j]) stars.push(esc(moveNo(G.fens[j]) + " " + G.sans[j]) + (k === "r" ? "!!" : "!")); });
+  if (stars.length) notes.push(["up", (brilliant ? pick(g.id + "s", ["A brilliant find: ", "This deserves a second look: "]) : pick(g.id + "s", ["Well found: ", "A move to be proud of: ", "Sharp play: "])) +
+    '<b class="num">' + listText(stars.slice(0, 3)) + "</b>. " + (brilliant ? "Giving up material there was exactly right." : stars.length === 1 ? "It was the only move that kept the position." : "Each was the only move that kept the position.")]);
   // what kind of mistakes they were
   var habit = mistakeHabit(rep.moments);
   if (habit) notes.push(["down", habit]);
@@ -3847,7 +4350,12 @@ function renderGame() {
   var i = G.ply - 1;                                             // index of the move that led to this position
   var moment = rep && i >= 0 ? rep.moments.filter(function (m) { return m.ply === i; })[0] : null;
   var marks = { tints: {} }, fen = G.fens[G.ply];
-  if (moment && G.showBest && moment.best) {
+  var R = G.retry && moment && G.retry.ply === i ? G.retry : null;      // you are trying to find the better move for this mistake
+  if (R) {
+    fen = R.t.chess.fen();
+    if (R.status === "ask") marks = tapMarks(R.t, { tints: {} });
+    if (R.last) marks.tints[R.last.from] = marks.tints[R.last.to] = R.status === "right" ? TINT.good : TINT.last;
+  } else if (moment && G.showBest && moment.best) {
     fen = G.fens[i]; var bm = uciToMove(moment.best);
     marks.tints[bm.from] = TINT.good; marks.tints[bm.to] = TINT.good; marks.arrow = bm;
   } else if (i >= 0) {
@@ -3855,7 +4363,7 @@ function renderGame() {
     marks.tints[G.moves[i].from] = marks.tints[G.moves[i].to] = cls ? MOVE_CLASS[cls].tint : TINT.last;
     if (cls) marks.badge = { sq: G.moves[i].to, kind: cls };
   }
-  var asked = G.ask && G.ask.ply === G.ply && !G.showBest ? G.ask : null;
+  var asked = G.ask && G.ask.ply === G.ply && !G.showBest && !R ? G.ask : null;
   if (asked && asked.arrows.length) marks.arrows = asked.arrows;
   var mine = i >= 0 && ((G.fens[i].split(" ")[1] === "w") === (g.color === "white"));
   var kind = rep && i >= 0 ? kindOf(rep, i) : "";
@@ -3868,13 +4376,31 @@ function renderGame() {
   else {
     var cls = rep ? moveClass(G.sans, rep, i) : "";
     title = '<div class="mv">' + esc(moveNo(G.fens[i]) + " " + G.sans[i]) + (kind ? KIND_SIGN[kind] : '') + (cls ? '<span class="tag" style="background:' + MOVE_CLASS[cls].c + '">' + MOVE_CLASS[cls].word + '</span>' : '') + '</div>' + clockHtml;
-    if (moment) {
+    var went = moment ? 'Your position went from <span class="num">' + moment.ev0 + '</span> to <span class="num">' + moment.ev1 + '</span>' +
+      (moment.punish ? ' after <b>' + esc(moveNo(G.fens[i + 1]) + " " + moment.punish) + '</b>' : '') + '.' : '';
+    if (R) {
+      // Retry: the board shows the position before the mistake and takes your move.
+      if (R.status === "right") body = '<div class="feedback"><div class="verdict good">' + (R.exact ? 'Correct' : 'That works too') + '</div>' +
+        (R.exact ? '' : '<div class="small muted">The engine’s first choice was ' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '.</div>') +
+        '<div class="why-text"><span class="muted">In the game you played ' + esc(G.sans[i]) + '.</span> ' + esc(moment.why || "") + '</div>' +
+        '<div class="btn-row"><button class="btn" id="rdone">Back to the review</button></div></div>';
+      else body = '<div class="feedback">' + (R.status === "checking" ? '<div class="verdict">Checking your move…</div>'
+        : (R.note ? '<div class="verdict bad">' + esc(R.note) + '</div>' + (R.hint ? coachSay(R.hint) : '')
+          : '<div class="verdict">Find a better move than ' + esc(G.sans[i]) + '</div><p class="muted small" style="margin-top:6px">Drag a piece to its square, or tap the piece and then the square.</p>') +
+        '<div class="btn-row"><button class="btn quiet" id="rshow">Show the answer</button><button class="btn quiet" id="rdone">Stop</button></div>') + '</div>';
+    } else if (moment && !G.seen[i] && moment.best) {
+      // Your mistake, and the better move has not been shown yet: offer to find it first.
+      var gives = moment.bestSan && (moment.why || "").indexOf(moment.bestSan) >= 0;      // the explanation would name the answer
+      body = '<div class="why-text">' + esc(gives || !moment.why ? (moment.kind === "miss" ? "Your opponent had just slipped, and there was a way to make them pay." : "There was a better move here.") : moment.why) + '</div>' +
+        '<div class="why">' + went + '</div>' +
+        '<div class="btn-row"><button class="btn" id="rtry">Retry this move</button><button class="btn quiet" id="toggle">Show the better move</button></div>';
+    } else if (moment) {
       body = (moment.why ? '<div class="why-text">' + esc(moment.why) + '</div>' : '') +
-        '<div class="why">Better was <b>' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>' + (moment.does ? ', which ' + esc(moment.does) : '') + '. Your position went from <span class="num">' + moment.ev0 + '</span> to <span class="num">' + moment.ev1 + '</span>' +
-        (moment.punish ? ' after <b>' + esc(moveNo(G.fens[i + 1]) + " " + moment.punish) + '</b>' : '') + '. ' +
-        '<button class="link" id="toggle">' + (G.showBest ? 'Show what I played' : 'Show the better move') + '</button></div>';
+        '<div class="why">Better was <b>' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>' + (moment.does ? ', which ' + esc(moment.does) : '') + '. ' + went + ' ' +
+        '<button class="link" id="toggle">' + (G.showBest ? 'Show what I played' : 'Show the better move') + '</button>' +
+        (moment.best ? ' <button class="link" id="rtry">Retry this move</button>' : '') + '</div>';
     } else if (rep) {
-      body = '<div class="why muted">' + (mine ? 'Your move' : esc(g.opp) + '’s move') + (kind === "inaccuracy" ? ', slightly inaccurate.' : '.') + ' You have a <span class="num">' + rep.wp[G.ply] + '%</span> chance to win here.</div>';
+      body = '<div class="why muted">' + (mine ? 'Your move' : esc(g.opp) + '’s move') + (kind === "inaccuracy" ? ', slightly inaccurate.' : rep.kinds[i] === "f" ? ', the only legal move.' : '.') + ' You have a <span class="num">' + rep.wp[G.ply] + '%</span> chance to win here.</div>';
     }
   }
   var moveStrip = G.sans.map(function (san, k) {
@@ -3886,7 +4412,7 @@ function renderGame() {
   var html = '<div class="g-head"><div><button class="back" id="back">‹ Back</button><div class="who">' + who + '</div>' +
     '<div class="small muted">' + esc(g.opening) + (g.end && !g.local ? ', ' + dateText(g.end) : '') + '</div></div>' +
     '<span class="badge ' + g.result + '">' + { win: "Won", draw: "Draw", loss: "Lost" }[g.result] + '</span></div>' +
-    '<div class="board-wrap" id="bw">' + (rep ? evalBar(rep.wp[G.showBest && moment ? i : G.ply], g.color === "white") : '') + boardSvg(fen, flip, marks) + '</div>' +
+    '<div class="board-wrap" id="bw">' + (rep ? evalBar(rep.wp[(G.showBest || R) && moment ? i : G.ply], g.color === "white") : '') + boardSvg(fen, flip, marks) + '</div>' +
     '<div class="caption cap-head">' + title + '</div>';
   if (rep) html += '<div class="graph" id="graph">' + graphSvg(rep, G.ply, n) + '</div>' + phaseBands(rep);
   else if (G.busy) html += '<p class="muted small" id="ptext">Checking every move with Stockfish…</p><div class="progress"><i id="pbar"></i></div>';
@@ -3895,24 +4421,29 @@ function renderGame() {
     '<button data-go="next" aria-label="Next move">▶</button><button data-go="end" aria-label="Last move">⏭</button></div>' +
     '<div class="moves" id="moves">' + moveStrip + '</div>' +
     '<div class="cap-body">' + body + '</div>' +
-    '<div class="ask" id="ask">' +
+    '<div class="ask" id="ask"' + (R ? ' hidden' : '') + '>' +
     (rep && i >= 0 ? '<button data-k="why" aria-pressed="' + !!(asked && asked.kind === "why") + '">' + (moment ? 'Why is this bad?' : 'Why this move?') + '</button>' : '') +
     (rep ? '<button data-k="threat" aria-pressed="' + !!(asked && asked.kind === "threat") + '">What’s the threat?</button>' : '') +
     '<button data-k="whatif">' + (i >= 0 ? 'What if I play something else?' : 'Try moves on this board') + '</button></div>' +
     (asked ? coachSay(asked.busy ? THINKING : asked.html) : '') +
     (G.ply < n ? '<button class="btn quiet wide" id="playon" style="margin:0 0 6px">Play on from here against the coach</button>' : '');
   if (rep) {
-    html += '<div class="summary"><div><div class="small muted">Your accuracy</div><div class="big">' + Math.round(rep.acc) + '%</div></div>' +
-      '<div><div class="small muted">' + esc(g.opp) + '</div><div class="big">' + Math.round(rep.oppAcc) + '%</div></div></div>' +
-      '<p class="small muted">' + plural(rep.blunder, "blunder") + ', ' + plural(rep.mistake, "mistake") + ' and ' + (rep.inaccuracy === 1 ? "1 inaccuracy" : rep.inaccuracy + " inaccuracies") + ' from you.</p>';
+    var est = rep.estRating || {}, estLine = function (r) { return r ? '<div class="small muted est">played like <b class="num">' + r + '</b></div>' : ''; };
+    html += '<div class="summary"><div><div class="small muted">Your accuracy</div><div class="big">' + Math.round(rep.acc) + '%</div>' + estLine(est.me) + '</div>' +
+      '<div><div class="small muted">' + esc(g.opp) + '</div><div class="big">' + Math.round(rep.oppAcc) + '%</div>' + estLine(est.opp) + '</div></div>' +
+      '<p class="small muted">' + listText([plural(rep.blunder, "blunder"), plural(rep.mistake, "mistake"), rep.inaccuracy === 1 ? "1 inaccuracy" : rep.inaccuracy + " inaccuracies"]
+        .concat(rep.miss ? [plural(rep.miss, "missed chance")] : [])) + ' from you.' +
+      (est.me || est.opp ? ' “Played like” is a rough estimate of the rating this one game was played at, from its accuracy.' : '') + '</p>';
     html += '<h2 class="with-face">' + coachFace() + 'Coach’s notes</h2><ul class="notes">' + coachNotes(G).map(function (n) { return '<li class="' + n[0] + '">' + n[1] + '</li>'; }).join("") + '</ul>';
     html += '<h2>Where it turned</h2>';
+    var hidden = rep.moments.filter(function (m) { return m.best && !G.seen[m.ply]; }).length;
+    if (hidden) html += '<p class="small muted">The better moves stay hidden until you have tried them. <button class="link" id="showall">Show them all</button></p>';
     html += rep.moments.length ? '<ul class="moments">' + rep.moments.map(function (m) {
-      var c = clockAt(g, m.ply);
+      var c = clockAt(g, m.ply), open = !m.best || G.seen[m.ply], names = m.bestSan && (m.why || "").indexOf(m.bestSan) >= 0;
       return '<li><button data-ply="' + (m.ply + 1) + '"><div class="mm">' + esc(moveNo(G.fens[m.ply]) + " " + G.sans[m.ply]) + KIND_SIGN[m.kind] +
         '<span style="color:var(--' + (m.kind === "blunder" ? "bad" : "warn") + ')">' + KIND_WORD[m.kind] + ', ' + PHASE_NAMES[rep.phases[m.ply]].toLowerCase() + '</span></div>' +
-        '<div class="small">' + esc(m.why || "") + '</div>' +
-        '<div class="small muted">Better: ' + esc(m.line || m.bestSan) + (c ? ' (you had ' + clockText(c.before) + ' on the clock)' : '') + '</div></button></li>';
+        '<div class="small">' + esc(open || !names ? m.why || "" : "") + '</div>' +
+        '<div class="small muted">' + (open ? 'Better: ' + esc(m.line || m.bestSan) : 'Open it to find the better move') + (c ? ' (you had ' + clockText(c.before) + ' on the clock)' : '') + '</div></button></li>';
     }).join("") + '</ul>' : '<p class="muted">No blunders or mistakes from you in this game.</p>';
     html += '<button class="btn quiet wide" id="again">Analyse this game again</button>';
   }
@@ -3930,7 +4461,12 @@ function renderGame() {
   };
   if ($("#again")) $("#again").onclick = function () { window.scrollTo(0, 0); runAnalysis(); };
   if ($("#playon")) $("#playon").onclick = function () { startPlay({ fen: G.fens[G.ply], color: g.color, from: { id: g.id, ply: G.ply } }); };
-  if ($("#toggle")) $("#toggle").onclick = function () { G.showBest = !G.showBest; G.ask = null; renderGame(); };
+  if ($("#toggle")) $("#toggle").onclick = function () { G.showBest = !G.showBest; G.seen[i] = true; G.ask = null; renderGame(); };
+  if ($("#rtry")) $("#rtry").onclick = function () { startRetry(i); };
+  if ($("#showall")) $("#showall").onclick = function () { rep.moments.forEach(function (m) { G.seen[m.ply] = true; }); renderGame(); };
+  if ($("#rshow")) $("#rshow").onclick = function () { G.retry = null; G.seen[i] = true; G.showBest = true; renderGame(); };
+  if ($("#rdone")) $("#rdone").onclick = function () { G.retry = null; renderGame(); };
+  if (R && R.status === "ask") bindBoard(R.t, flip, retryMove);
   $(".nav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; gameGo(d === "start" ? 0 : d === "end" ? n : G.ply + (d === "next" ? 1 : -1)); };
   var held = null, heldDone = false;       // hold a move in the list to ask the coach about it
   var letGo = function () { clearTimeout(held); held = null; };
@@ -3946,7 +4482,60 @@ function renderGame() {
   var mo = $(".moments"); if (mo) mo.onclick = function (e) { var b = e.target.closest("button"); if (b) { gameGo(+b.dataset.ply); window.scrollTo({ top: 0, behavior: "smooth" }); } };
   var graph = $("#graph");
   if (graph) graph.onpointerdown = function (e) { state.scrub = true; scrubTo(e.clientX); };
-  $("#bw").onpointerdown = function (e) { state.swipe = { x: e.clientX, y: e.clientY }; };
+  if (!R) $("#bw").onpointerdown = function (e) { state.swipe = { x: e.clientX, y: e.clientY }; };       // while retrying, the board is for moving pieces
+}
+/* ---------- retry a mistake ----------
+   In the review, any of your mistakes can be played again: the board goes back to the position before
+   it and waits for your move. The coach says at once what is wrong with a try, without giving the
+   answer away. Finding the engine's move, or one about as good, counts. */
+function startRetry(i) {
+  var G = state.game, m = G && G.report ? G.report.moments.filter(function (x) { return x.ply === i; })[0] : null;
+  if (!m || !m.best) return;
+  G.showBest = false; G.ask = null; G.ply = i + 1;
+  G.retry = { ply: i, m: m, t: { chess: new Chess(G.fens[i]), sel: null }, status: "ask", note: "", hint: "", tries: 0, last: null, exact: false };
+  getEngine().catch(function () {});       // warm up the engine for checking other good moves
+  renderGame();
+}
+// What is wrong with a move tried in a retry. reply: the engine's view after it, from the opponent's side.
+function retryHint(fenBefore, uci, san, reply, base) {
+  var c = new Chess(fenBefore); c.move(uciToMove(uci));
+  var answer = sanOf(c.fen(), reply.pv[0]), how = null, now = Math.round(100 - winPct(reply));
+  try { how = punishHow(fenBefore, uci, reply.pv); } catch (e) {}
+  var text = reply.mate !== null && reply.mate > 0 ? "<b>" + esc(san) + "</b> allows a forced checkmate" + (answer ? ", starting with <b>" + esc(answer) + "</b>." : ".")
+    : how ? "<b>" + esc(san) + "</b>: " + esc(how.text) + (answer && how.text.indexOf(answer) < 0 ? " They answer <b>" + esc(answer) + "</b>." : "")
+    : answer ? "<b>" + esc(san) + "</b> runs into <b>" + esc(answer) + "</b>." : "<b>" + esc(san) + "</b> is not it.";
+  return text + " That leaves you about " + now + "% to win; the best move keeps about " + base + "%.";
+}
+async function retryMove(move) {
+  var G = state.game, R = G ? G.retry : null; if (!R || R.status !== "ask") return;
+  var g = G.meta, i = R.ply, m = R.m, flip = g.color === "black", base = G.report.wp[i];
+  var uci = move.from + move.to + (move.promotion || ""), same = function (a, b) { return a.slice(0, 4) === b.slice(0, 4) && (a[4] || "q") === (b[4] || "q"); };
+  var playedUci = G.moves[i].from + G.moves[i].to + (G.moves[i].promotion || "");
+  var made = R.t.chess.move(move); if (!made) return;
+  R.last = move; R.status = "checking"; R.note = ""; R.hint = "";
+  renderGame(); slidePiece(move.from, move.to, flip); moveSound(made.san);
+  var gone = function () { return state.game !== G || G.retry !== R; };       // you left this retry while the engine was thinking
+  var right = false, exact = same(uci, m.best), note = "Not that one. Try again.", hint = "";
+  if (exact || R.t.chess.in_checkmate()) right = true;
+  else if (same(uci, playedUci)) note = "That’s the move you played in the game. Try another.";
+  else {
+    try {       // another move can be just as good: ask the engine
+      var eng = await getEngine(), r = await eng.analyse(R.t.chess.fen(), 400);
+      if (gone()) return;
+      right = base - (100 - winPct(r)) <= 6;
+      if (!right) hint = retryHint(G.fens[i], uci, made.san, r, base);
+    } catch (e) { note = "Not the engine’s first choice. Try again."; }
+  }
+  if (gone()) return;
+  if (right) { R.status = "right"; R.exact = exact; G.seen[i] = true; sfx("right"); }
+  else {
+    sfx("wrong");
+    await sleep(350);
+    if (gone()) return;
+    R.tries++; R.note = note; R.hint = hint; R.status = "ask"; R.last = null; R.t = { chess: new Chess(G.fens[i]), sel: null };
+  }
+  renderGame();
+  if (right && R.last) burst(R.last.to, flip);
 }
 /* ---------- ask the coach ----------
    Questions about the position on the board, answered from fresh engine lines: why a move was good or bad,
@@ -4049,16 +4638,16 @@ async function askCoach(kind) {
 function gameGo(ply) {
   var G = state.game; if (!G) return;
   ply = Math.max(0, Math.min(G.sans.length, ply));
-  if (ply === G.ply && !G.showBest) return;
-  var from = G.showBest ? -9 : G.ply, flip = G.meta.color === "black";
-  G.ply = ply; G.showBest = false; G.ask = null; renderGame();
+  if (ply === G.ply && !G.showBest && !G.retry) return;
+  var from = G.showBest || G.retry ? -9 : G.ply, flip = G.meta.color === "black";
+  G.ply = ply; G.showBest = false; G.ask = null; G.retry = null; renderGame();
   if (ply === from + 1) { slidePiece(G.moves[ply - 1].from, G.moves[ply - 1].to, flip); moveSound(G.sans[ply - 1]); }
   else if (ply === from - 1) { slidePiece(G.moves[ply].to, G.moves[ply].from, flip); sfx("move"); }
 }
 function scrubTo(x) {
   var graph = $("#graph"), G = state.game; if (!graph || !G) return;
   var r = graph.getBoundingClientRect(), ply = Math.max(0, Math.min(G.sans.length, Math.round((x - r.left) / r.width * G.sans.length)));
-  if (ply !== G.ply || G.showBest) { G.ply = ply; G.showBest = false; G.ask = null; renderGame(); }
+  if (ply !== G.ply || G.showBest || G.retry) { G.ply = ply; G.showBest = false; G.ask = null; G.retry = null; renderGame(); }
 }
 document.addEventListener("pointermove", function (e) { if (state.scrub && state.game) scrubTo(e.clientX); });
 document.addEventListener("pointerup", function (e) {
