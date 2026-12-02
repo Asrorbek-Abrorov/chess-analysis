@@ -194,8 +194,23 @@ svg.board.live:active{cursor:grabbing}
 .bar i{display:block;height:100%;background:var(--accent)}
 symbol .cut{stroke:var(--cut)}
 symbol circle.cut{fill:var(--cut);stroke:none}
+/* the coach */
+.coach{display:flex;gap:10px;align-items:flex-start;margin:10px 0}
+.coach .face{width:38px;height:38px;border-radius:50%;flex:none;box-shadow:0 0 0 1px var(--line);background:#1B352F}
+.coach .say{background:var(--card);border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:9px 12px;font-size:14.5px;min-width:0;flex:1}
+.coach .say b{font-family:var(--notation);font-size:16px;font-weight:600}
+.coach .say p{margin:0 0 6px} .coach .say p:last-child{margin:0}
+.with-face{display:flex;align-items:center;gap:9px}
+.with-face img{width:30px;height:30px;border-radius:50%;box-shadow:0 0 0 1px var(--line);background:#1B352F}
+.ask{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}
+.ask button{border:1px solid var(--line);background:var(--card);border-radius:99px;padding:7px 13px;font-size:14px;font-weight:500;color:var(--accent)}
+.ask button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dots{display:inline-flex;gap:4px;align-items:center;height:20px}
+.dots i{width:6px;height:6px;border-radius:50%;background:var(--muted);animation:dot 1s infinite ease-in-out}
+.dots i:nth-child(2){animation-delay:.15s} .dots i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-3px)}}
 .brand{display:none}
-@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 /* ---------- computers and laptops: a sidebar, bigger type, and the board beside its details ---------- */
 @media (min-width:900px){
@@ -239,6 +254,7 @@ symbol circle.cut{fill:var(--cut);stroke:none}
   .cap-body{min-height:124px}
   .cap-body .why,.why-text{font-size:16px}
   .notes li{font-size:16px}
+  .coach .say{font-size:16px}
   .feedback{padding-top:0}
   .moves{font-size:18px}
   .nav button{height:52px}
@@ -2057,6 +2073,8 @@ var MOVE_CLASS = {
   mate:       { word: "Checkmate",  c: "#22312D", tint: "rgba(34,49,45,.45)",   t: "#" }
 };
 var KIND_CODE = { blunder: "b", mistake: "m", inaccuracy: "i", best: "s", great: "g", brilliant: "r" };      // how a class is stored in a saved analysis
+var COACH_IMG = window.COACH_IMG || "chess-bot-pfp.png";      // the coach's picture, next to this page
+var ARROW = { good: "#1F9D5C", bad: "#C8402C", other: "#3F7CB8" };
 var PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
 var PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 
@@ -2115,6 +2133,12 @@ function clockText(sec) {
 }
 function listText(items) { return items.length < 2 ? items.join("") : items.slice(0, -1).join(", ") + " and " + items[items.length - 1]; }
 function UserError(message) { this.message = message; }
+// The coach speaking: its picture and a speech bubble.
+function coachFace() { return '<img class="face" src="' + esc(COACH_IMG) + '" alt="" onerror="this.style.visibility=\'hidden\'">'; }
+function coachSay(html) { return '<div class="coach">' + coachFace() + '<div class="say">' + html + '</div></div>'; }
+var THINKING = '<span class="dots" role="img" aria-label="Thinking"><i></i><i></i><i></i></span>';
+// One of several wordings, always the same one for the same seed, so a note reads the same each time you open it.
+function pick(seed, list) { var h = 0, t = String(seed); for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0; return list[h % list.length]; }
 
 /* ---------- Chess.com ---------- */
 async function getJSON(url) {
@@ -2492,7 +2516,7 @@ function motifOf(fen, uci, next) {
     if (!safe && took && follow.to === now && follow.captured === tp.t) return { k: "trapped", san: san, piece: tp.t, sq: T };
   }
   // taking a defender first, then the piece it was guarding
-  if (m.captured && took && follow.to !== to && g0[follow.to] && g0[follow.to].w !== A && attackers(g0, follow.to, !A).indexOf(to) >= 0)
+  if (m.captured && exchange(g0, to, A) <= 0 && took && follow.to !== to && g0[follow.to] && g0[follow.to].w !== A && attackers(g0, follow.to, !A).indexOf(to) >= 0)
     return { k: "defender", san: san, piece: follow.captured, sq: follow.to };
   // simply taking a piece that wasn't protected well enough
   if (m.captured && m.flags.indexOf("e") < 0 && exchange(g0, to, A) > 0)
@@ -2512,15 +2536,17 @@ function lineMotif(fen, pv, from) {
   }
   return null;
 }
-function laterText(mo, mine) { var t = motifText(mo, mine); return mo.deep ? "A few moves on, " + t.replace(/^After /, "after ") : t; }
+function laterText(mo, mine, sides) { var t = motifText(mo, mine, sides); return mo.deep ? "A few moves on, " + t.replace(/^After /, "after ") : t; }
 function piecesNamed(types) {               // "king and rook", "two rooks", with the king first
   var order = ["k", "q", "r", "b", "n", "p"], parts = [];
   order.forEach(function (t) { var n = types.filter(function (x) { return x === t; }).length; if (n) parts.push(n > 1 ? ["", "", "two", "three", "four"][Math.min(n, 4)] + " " + PIECE_NAME[t] + "s" : PIECE_NAME[t]); });
   return listText(parts);
 }
 // A tactic in words. mine: true when you are the one playing it, false when it is played against you.
-function motifText(mo, mine) {
-  var v = mine ? "their " : "your ", a = mine ? "your " : "their ", N = PIECE_NAME, s = mo.san;
+// sides: {a, v} names the two players instead ("White’s ", "Black’s "), for boards where neither side is "you".
+function motifText(mo, mine, sides) {
+  var v = sides ? sides.v : mine ? "their " : "your ", a = sides ? sides.a : mine ? "your " : "their ", N = PIECE_NAME, s = mo.san;
+  if (sides) mine = true;
   if (mo.k === "backrank") return s + " is a back-rank checkmate: the king is boxed in by its own pieces.";
   if (mo.k === "fork") {
     var fork = mo.by === "n" || mo.by === "p", many = mo.targets.length > 2;
@@ -2532,7 +2558,7 @@ function motifText(mo, mine) {
   if (mo.k === "skewer") return s + (mo.front === "k" ? " checks " : " attacks ") + v + N[mo.front] + ", and the " + N[mo.back] + " behind it falls.";
   if (mo.k === "trapped") return "After " + s + " " + v + N[mo.piece] + " on " + mo.sq + " has no safe square.";
   if (mo.k === "defender") return s + " removes the defender of " + v + N[mo.piece] + " on " + mo.sq + ".";
-  if (mo.k === "hanging") return (mine ? "Their " : "Your ") + N[mo.piece] + " on " + mo.sq + (mo.free ? " was undefended." : " wasn’t defended well enough.");
+  if (mo.k === "hanging") return v.charAt(0).toUpperCase() + v.slice(1) + N[mo.piece] + " on " + mo.sq + (mo.free ? " was undefended." : " wasn’t defended well enough.");
   return "";
 }
 // How the opponent punishes the move you played: {t: kind, text} or null.
@@ -2738,7 +2764,8 @@ async function analyseGame(g, onProgress, shouldStop) {
       var second = pos[i].alts[1], bp = uciToMove(pos[i].pv[1] || "");
       try {
         if (offers(i) && after >= 45 && before < 92 && (tradeAlong(rp.fens[i], pos[i].pv, white, 3).balance <= -2 || (pos[i].pv[1] && bp.to !== rp.moves[i].to))) kind = "brilliant";
-        else if (second && before >= 30 && before - chances(i, second) >= MISTAKE + 2 && chances(i, second) < 75 && new Chess(rp.fens[i]).moves().length >= 3) kind = "great";
+        else if (second && before >= 30 && before - chances(i, second) >= MISTAKE + 2 && chances(i, second) < 75 && new Chess(rp.fens[i]).moves().length >= 3 &&
+          !(/x/.test(rp.sans[i]) && exchange(gridOf(rp.fens[i]), rp.moves[i].to, white) > 0)) kind = "great";      // simply taking a loose piece is not a great move
       } catch (e) {}
     }
     plies.push({ white: white, phase: phase, acc: acc, drop: drop, kind: kind });
@@ -2945,13 +2972,14 @@ function boardSvg(fen, flip, o) {
     var d = sqXY(sq, flip);
     s += '<circle pointer-events="none" cx="' + (d[0] + 50) + '" cy="' + (d[1] + 50) + '" r="15" fill="rgba(20,40,34,.38)"/>';
   });
-  if (o.arrow) {
-    var a = sqXY(o.arrow.from, flip), b = sqXY(o.arrow.to, flip);
+  (o.arrows || (o.arrow ? [o.arrow] : [])).forEach(function (ar) {      // each arrow: {from, to, c: colour (green if left out)}
+    if (!ar || !ar.from || !ar.to) return;
+    var a = sqXY(ar.from, flip), b = sqXY(ar.to, flip), col = ar.c || ARROW.good;
     var x1 = a[0] + 50, y1 = a[1] + 50, x2 = b[0] + 50, y2 = b[1] + 50, ang = Math.atan2(y2 - y1, x2 - x1);
     var tx = x2 - 30 * Math.cos(ang), ty = y2 - 30 * Math.sin(ang);
-    s += '<g pointer-events="none" fill="#1F9D5C" stroke="#1F9D5C" opacity=".92"><line x1="' + x1 + '" y1="' + y1 + '" x2="' + tx + '" y2="' + ty + '" stroke-width="15" stroke-linecap="round"/>' +
+    s += '<g class="arrow" pointer-events="none" fill="' + col + '" stroke="' + col + '" opacity=".92"><line x1="' + x1 + '" y1="' + y1 + '" x2="' + tx + '" y2="' + ty + '" stroke-width="15" stroke-linecap="round"/>' +
       '<polygon stroke="none" points="' + x2 + ',' + y2 + ' ' + (tx - 24 * Math.sin(ang)) + ',' + (ty + 24 * Math.cos(ang)) + ' ' + (tx + 24 * Math.sin(ang)) + ',' + (ty - 24 * Math.cos(ang)) + '"/></g>';
-  }
+  });
   return s + '</svg>';
 }
 var reducedMotion = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -3218,7 +3246,7 @@ try { tg && tg.BackButton && tg.BackButton.onClick(goBack); } catch (e) {}
 function renderSetup(message) {
   view.innerHTML =
     '<h1>See where your games turn</h1>' +
-    '<p class="muted">Enter your Chess.com username. I’ll load your recent games and check each one with the Stockfish engine: where you blundered, what was better, and how you played the opening, middlegame and endgame.</p>' +
+    coachSay('Hi, I’m your coach. Enter your Chess.com username and I’ll load your recent games and go through each one with the Stockfish engine: where you blundered, what was better, and how you played the opening, middlegame and endgame.') +
     '<div class="field"><input type="text" id="name" placeholder="Chess.com username" autocapitalize="none" autocomplete="off" spellcheck="false" value="' + esc(state.user) + '">' +
     '<button class="btn" id="go">Load games</button></div>' +
     '<div id="msg">' + (message ? '<div class="note err">' + esc(message) + '</div>' : '') + '</div>';
@@ -3351,6 +3379,43 @@ function moveClass(sans, rep, i) {
   if (isBook(sans, i + 1)) return "book";
   return { s: "best", g: "great", r: "brilliant" }[rep.kinds[i]] || "good";
 }
+// The kinds of mistake a move can be, grouped the way a coach would talk about them.
+var MISTAKE_GROUPS = {
+  loose:    { name: "Pieces left to be taken", tags: ["hanging", "defender", "line", "double"],
+              tip: "Before you let go of a piece, look at what attacks the square it lands on and what it stops defending." },
+  tactic:   { name: "Tactics you walked into", tags: ["fork", "pin", "skewer", "discovered", "trapped"],
+              tip: "After choosing a move, look once more at their checks, captures and knight jumps." },
+  mate:     { name: "Checkmates allowed or missed", tags: ["mate", "backrank"],
+              tip: "When the kings are under fire, look at every check first. Give your own king an escape square before the rooks leave the back rank." },
+  missed:   { name: "Chances you missed", tags: ["missed", "promo"],
+              tip: "When your opponent moves, ask what that move stopped defending. That is where the free material is." },
+  material: { name: "Material lost in an exchange", tags: ["material"],
+              tip: "Count the attackers and defenders on a square before you start trading there." },
+  position: { name: "Positional mistakes", tags: ["position", "king", "passed"],
+              tip: "When nothing is hanging, improve your worst piece and keep the pawns in front of your king where they are." }
+};
+var TACTIC_TIP = {
+  fork: "You walked into a fork. After each move, check where their knights and queen can land with a double attack.",
+  pin: "A pin cost you material. Be careful about lining up a piece in front of your king or queen.",
+  skewer: "A skewer cost you material. Watch for your king or queen standing on the same line as another piece.",
+  discovered: "A discovered attack caught you. When their piece stands in front of a bishop, rook or queen, ask what happens if it moves away.",
+  trapped: "A piece of yours got trapped. Before a piece goes deep into their position, check that it has a way back."
+};
+function mistakeGroup(tag) {
+  if (!tag) return "";
+  var t = tag.indexOf("missed") === 0 ? "missed" : tag;
+  for (var k in MISTAKE_GROUPS) if (MISTAKE_GROUPS[k].tags.indexOf(t) >= 0) return k;
+  return "";
+}
+function mistakeHabit(moments) {            // one sentence about the pattern in a game's mistakes, or ""
+  var n = {}, first = "";
+  moments.forEach(function (m) { var k = mistakeGroup(m.t); if (!k) return; n[k] = (n[k] || 0) + 1; if (!first && TACTIC_TIP[m.t]) first = m.t; });
+  if (n.loose >= 2) return (n.loose === moments.length ? "All " : "") + n.loose + " of your mistakes left a piece where it could be taken. " + MISTAKE_GROUPS.loose.tip;
+  if (n.missed >= 2) return "You passed up " + n.missed + " chances to win material. " + MISTAKE_GROUPS.missed.tip;
+  if (first) return TACTIC_TIP[first];
+  if (n.mate) return MISTAKE_GROUPS.mate.tip;
+  return "";
+}
 /* Feedback on one game, measured against your own usual level (the average of your other analysed games).
    Returns [tone, html] pairs; tone is "up" (better than usual), "down" (worse), "flat" (about the same) or "info". */
 function coachNotes(G) {
@@ -3364,7 +3429,9 @@ function coachNotes(G) {
     notes.push(["info", "Accuracy " + pc(rep.acc) + ". Once three or more of your games are analysed, I’ll compare every game with your usual level, phase by phase."]);
   } else {
     var t = tone(rep.acc - base, 5);
-    notes.push([t, (t === "up" ? "One of your better games: " : t === "down" ? "Below your usual level: " : "A typical game for you: ") + pc(rep.acc) + " accuracy against your usual " + pc(base) +
+    notes.push([t, (t === "up" ? pick(g.id + "u", ["One of your better games: ", "A strong game by your standards: ", "You played above your usual level here: "])
+      : t === "down" ? pick(g.id + "d", ["Below your usual level: ", "Not your best game: ", "You have played better than this: "])
+      : pick(g.id + "f", ["A typical game for you: ", "About your normal level: ", "Right around your average: "])) + pc(rep.acc) + " accuracy against your usual " + pc(base) +
       ' <span class="muted">(from your other ' + others.length + ' analysed games)</span>.']);
     [["o", "opening"], ["m", "middlegame"], ["e", "endgame"]].forEach(function (p) {
       var now = rep.ph[p[0]].acc, was = usual(p[0]); if (now === null || was === null) return;
@@ -3377,6 +3444,14 @@ function coachNotes(G) {
       notes.push([tb, (rep.blunder === 0 ? "No blunders at all" : plural(rep.blunder, "blunder")) + " in this game; you average " + ub.toFixed(1) + " a game."]);
     }
   }
+  // the best moves you found
+  var stars = [];
+  rep.kinds.split("").forEach(function (k, j) { if ((k === "r" || k === "g") && G.fens[j]) stars.push(esc(moveNo(G.fens[j]) + " " + G.sans[j]) + (k === "r" ? "!!" : "!")); });
+  if (stars.length) notes.push(["up", (rep.kinds.indexOf("r") >= 0 ? pick(g.id + "s", ["A brilliant find: ", "This deserves a second look: "]) : pick(g.id + "s", ["Well found: ", "A move to be proud of: ", "Sharp play: "])) +
+    '<b class="num">' + listText(stars.slice(0, 3)) + "</b>. " + (rep.kinds.indexOf("r") >= 0 ? "Giving up material there was exactly right." : stars.length === 1 ? "It was the only move that kept the position." : "Each was the only move that kept the position.")]);
+  // what kind of mistakes they were
+  var habit = mistakeHabit(rep.moments);
+  if (habit) notes.push(["down", habit]);
   // the turning point
   var mineWhite = g.color === "white", peak = { w: -1, ply: 0 }, low = { w: 101, ply: 0 };
   rep.wp.forEach(function (w, k) { if (k === 0) return; if (w > peak.w) peak = { w: w, ply: k }; if (w < low.w) low = { w: w, ply: k }; });
@@ -3418,6 +3493,8 @@ function renderGame() {
     marks.tints[G.moves[i].from] = marks.tints[G.moves[i].to] = cls ? MOVE_CLASS[cls].tint : TINT.last;
     if (cls) marks.badge = { sq: G.moves[i].to, kind: cls };
   }
+  var asked = G.ask && G.ask.ply === G.ply && !G.showBest ? G.ask : null;
+  if (asked && asked.arrows.length) marks.arrows = asked.arrows;
   var mine = i >= 0 && ((G.fens[i].split(" ")[1] === "w") === (g.color === "white"));
   var kind = rep && i >= 0 ? kindOf(rep, i) : "";
   var clk = i >= 0 ? clockAt(g, i) : null;
@@ -3456,12 +3533,16 @@ function renderGame() {
     '<button data-go="next" aria-label="Next move">▶</button><button data-go="end" aria-label="Last move">⏭</button></div>' +
     '<div class="moves" id="moves">' + moveStrip + '</div>' +
     '<div class="cap-body">' + body + '</div>' +
-    '<button class="btn quiet wide" id="tryit" style="margin:0 0 6px">Try your own moves from this position</button>';
+    '<div class="ask" id="ask">' +
+    (rep && i >= 0 ? '<button data-k="why" aria-pressed="' + !!(asked && asked.kind === "why") + '">' + (moment ? 'Why is this bad?' : 'Why this move?') + '</button>' : '') +
+    (rep ? '<button data-k="threat" aria-pressed="' + !!(asked && asked.kind === "threat") + '">What’s the threat?</button>' : '') +
+    '<button data-k="whatif">' + (i >= 0 ? 'What if I play something else?' : 'Try moves on this board') + '</button></div>' +
+    (asked ? coachSay(asked.busy ? THINKING : asked.html) : '');
   if (rep) {
     html += '<div class="summary"><div><div class="small muted">Your accuracy</div><div class="big">' + Math.round(rep.acc) + '%</div></div>' +
       '<div><div class="small muted">' + esc(g.opp) + '</div><div class="big">' + Math.round(rep.oppAcc) + '%</div></div></div>' +
       '<p class="small muted">' + plural(rep.blunder, "blunder") + ', ' + plural(rep.mistake, "mistake") + ' and ' + (rep.inaccuracy === 1 ? "1 inaccuracy" : rep.inaccuracy + " inaccuracies") + ' from you.</p>';
-    html += '<h2>Coach’s notes</h2><ul class="notes">' + coachNotes(G).map(function (n) { return '<li class="' + n[0] + '">' + n[1] + '</li>'; }).join("") + '</ul>';
+    html += '<h2 class="with-face">' + coachFace() + 'Coach’s notes</h2><ul class="notes">' + coachNotes(G).map(function (n) { return '<li class="' + n[0] + '">' + n[1] + '</li>'; }).join("") + '</ul>';
     html += '<h2>Where it turned</h2>';
     html += rep.moments.length ? '<ul class="moments">' + rep.moments.map(function (m) {
       var c = clockAt(g, m.ply);
@@ -3478,9 +3559,14 @@ function renderGame() {
   if (cur) strip.scrollLeft = cur.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + cur.clientWidth / 2;
   $("#back").onclick = closeGame;
   if ($("#retry")) $("#retry").onclick = runAnalysis;
-  $("#tryit").onclick = function () { openAnalysis({ id: g.id, ply: G.showBest && moment ? i : G.ply }); };
+  $("#ask").onclick = function (e) {
+    var b = e.target.closest("button"); if (!b) return;
+    if (b.dataset.k === "whatif") return openAnalysis({ id: g.id, ply: Math.max(0, i) });      // the position before this move, so you can try another
+    if (asked && asked.kind === b.dataset.k) { G.ask = null; return renderGame(); }
+    askCoach(b.dataset.k);
+  };
   if ($("#again")) $("#again").onclick = function () { window.scrollTo(0, 0); runAnalysis(); };
-  if ($("#toggle")) $("#toggle").onclick = function () { G.showBest = !G.showBest; renderGame(); };
+  if ($("#toggle")) $("#toggle").onclick = function () { G.showBest = !G.showBest; G.ask = null; renderGame(); };
   $(".nav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; gameGo(d === "start" ? 0 : d === "end" ? n : G.ply + (d === "next" ? 1 : -1)); };
   $("#moves").onclick = function (e) { var b = e.target.closest("button"); if (b) gameGo(+b.dataset.ply); };
   var mo = $(".moments"); if (mo) mo.onclick = function (e) { var b = e.target.closest("button"); if (b) { gameGo(+b.dataset.ply); window.scrollTo({ top: 0, behavior: "smooth" }); } };
@@ -3488,20 +3574,117 @@ function renderGame() {
   if (graph) graph.onpointerdown = function (e) { state.scrub = true; scrubTo(e.clientX); };
   $("#bw").onpointerdown = function (e) { state.swipe = { x: e.clientX, y: e.clientY }; };
 }
+/* ---------- ask the coach ----------
+   Questions about the position on the board, answered from fresh engine lines: why a move was good or bad,
+   and what the side that just moved is threatening. Answers come with arrows on the board. */
+// How to speak about the side doing something. meWhite: your colour, or null on a board where neither side is "you".
+function voice(actorWhite, meWhite) {
+  if (meWhite === null || meWhite === undefined) {
+    var w = actorWhite ? "White" : "Black", o = actorWhite ? "Black" : "White";
+    return { who: w, low: w, s: "s", mine: true, sides: { a: w + "’s ", v: o + "’s " } };
+  }
+  var mine = actorWhite === meWhite;
+  return { who: mine ? "You" : "Your opponent", low: mine ? "you" : "your opponent", s: mine ? "" : "s", mine: mine, sides: null };
+}
+// Join a move and the sentence about it: "Nc7+: it forks ..." when the sentence starts with the move itself.
+function threadText(san, text) { return text.indexOf(san + " ") === 0 ? ": it " + esc(text.slice(san.length + 1)) : ". " + esc(text); }
+// What would the side that just moved do with a second move in a row? That is its threat.
+async function findThreat(eng, fen, meWhite) {
+  var c = new Chess(fen), stm = c.turn() === "w", V = voice(!stm, meWhite);
+  if (c.game_over()) return { html: "The game is over in this position.", arrows: [] };
+  if (c.in_check()) return { html: "The king is in check. That is the threat: every legal move has to answer it.", arrows: [] };
+  var p = fen.split(" "); p[1] = stm ? "b" : "w"; p[3] = "-";
+  var free = p.join(" "), base = await eng.analyse(fen, 400), thr = await eng.analyse(free, 700);
+  var san = sanOf(free, thr.pv[0]);
+  if (!san) return { html: "I can’t see a threat here.", arrows: [] };
+  var mv = uciToMove(thr.pv[0]), b = "<b>" + esc(san) + "</b>", text;
+  var gain = winPct(thr) - (100 - winPct(base)), tr = tradeAlong(free, thr.pv, !stm, 3), won = netOut(tr.won, tr.lost)[0], mo = null;
+  try { mo = lineMotif(free, thr.pv, 0); } catch (e) {}
+  if (thr.mate !== null && thr.mate > 0) text = V.who + " threaten" + V.s + " checkmate" + (thr.mate === 1 ? " with " + b + "." : " in " + thr.mate + ", starting with " + b + ".");
+  else if (gain < 6 && tr.balance < 1)
+    return { html: "Nothing is threatened right now. With a free move " + V.low + " would play " + b + ", but it doesn’t win anything.", arrows: [{ from: mv.from, to: mv.to, c: ARROW.other }] };
+  else if (mo && mo.k !== "hanging") text = V.who + " threaten" + V.s + " " + b + threadText(san, laterText(mo, V.mine, V.sides));
+  else if (tr.balance >= 1 && won.length) text = V.who + " threaten" + V.s + " " + b + ", winning " + esc(piecesText(won, !V.mine && !V.sides)) + ".";
+  else text = V.who + " threaten" + V.s + " " + b + ". It doesn’t win material at once, but it would make " + (V.sides ? V.sides.a : V.mine ? "your " : "their ") + "position much better.";
+  var arrows = [{ from: mv.from, to: mv.to, c: ARROW.bad }], ans = sanOf(fen, base.pv[0]);
+  if (ans) {
+    var am = uciToMove(base.pv[0]), theirs = V.mine && !V.sides;
+    text += " " + (theirs ? "Their best defence is " : "The best answer is ") + "<b>" + esc(ans) + "</b>.";
+    arrows.push({ from: am.from, to: am.to, c: theirs ? ARROW.other : ARROW.good });
+  }
+  return { html: text, arrows: arrows };
+}
+// Why move i of the open game was good or bad.
+async function whyMove(eng, G, i) {
+  var g = G.meta, rep = G.report, meWhite = g.color === "white", fenB = G.fens[i], fenA = G.fens[i + 1];
+  var moverWhite = fenB.split(" ")[1] === "w", mine = moverWhite === meWhite, san = G.sans[i], cls = moveClass(G.sans, rep, i);
+  var uci = G.moves[i].from + G.moves[i].to + (G.moves[i].promotion || "");
+  var moment = rep.moments.filter(function (m) { return m.ply === i; })[0];
+  if (cls === "mate") return { html: "Checkmate. There is nothing to add to that.", arrows: [] };
+  if (cls === "book") return { html: "<b>" + esc(san) + "</b> is opening theory: a standard move that strong players choose in this position.", arrows: [] };
+  var A = await eng.analyse(fenB, 700, 2), B = new Chess(fenA).game_over() ? null : await eng.analyse(fenA, 600);
+  var bestSan = sanOf(fenB, A.pv[0]), replySan = B ? sanOf(fenA, B.pv[0]) : "", reply = replySan ? uciToMove(B.pv[0]) : null, arrows = [], html, mo = null;
+  var sg = moverWhite ? 1 : -1, toW = function (x, k) { return { cp: x.cp === null ? null : x.cp * k, mate: x.mate === null ? null : x.mate * k, pv: x.pv }; };
+  if (mine && moment) {
+    // the reason is already written above the buttons, so show how the punishment actually goes
+    var after = B ? Math.round(100 - winPct(B)) : 0;
+    html = replySan ? pick(g.id + i, ["Here is how it goes wrong: ", "Follow the red arrow: ", "This is the punishment: "]) + "<b>" + esc(lineSan(fenA, B.pv, 5).join(" ")) + "</b>. After that you have about a " + after + "% chance to win, against " + rep.wp[i] + "% before the move."
+      : esc(moment.why || "This move costs you.");
+    if (reply) arrows.push({ from: reply.from, to: reply.to, c: ARROW.bad });
+  } else if (mine && (A.pv[0] === uci || cls === "best" || cls === "great" || cls === "brilliant")) {
+    var alt = A.alts && A.alts[1] && A.pv[0] === uci ? A.alts[1] : null;
+    html = (cls === "brilliant" ? "A sacrifice that works. " : "") + "<b>" + esc(san) + "</b> " + (A.pv[0] === uci ? "is the engine’s first choice." : "is as good as anything here.");
+    if (alt) {
+      var gap = winPct(A) - winPct(alt), altSan = sanOf(fenB, alt.pv[0]);
+      if (gap >= 12) html += " Nothing else comes close: the next best move, <b>" + esc(altSan) + "</b>, would leave you with about " + Math.round(winPct(alt)) + "% instead of " + Math.round(winPct(A)) + "%.";
+      else if (gap < 4 && altSan) html += " <b>" + esc(altSan) + "</b> was about as good.";
+    }
+    try { mo = lineMotif(fenB, [uci].concat(B ? B.pv : []), 0); } catch (e) {}
+    if (mo) html += " " + esc(laterText(mo, true));
+    if (reply) { html += " Their best reply is <b>" + esc(replySan) + "</b>."; arrows.push({ from: reply.from, to: reply.to, c: ARROW.other }); }
+  } else if (mine) {
+    var drop = B ? Math.max(0, winPct(A) - (100 - winPct(B))) : 0;
+    if (drop < 4 || !B) html = "<b>" + esc(san) + "</b> is fine. The engine prefers <b>" + esc(bestSan) + "</b>, but there is very little in it.";
+    else {
+      var ex = explain(fenB, uci, A.pv, B.pv, toW(A, sg), toW(B, -sg), meWhite, 0, bestSan);
+      html = esc(ex.why) + (ex.why.indexOf(bestSan) >= 0 ? "" : " The engine prefers <b>" + esc(bestSan) + "</b>.") + " That is about " + Math.round(winPct(A)) + "% for you instead of " + Math.round(100 - winPct(B)) + "%.";
+      if (reply) arrows.push({ from: reply.from, to: reply.to, c: ARROW.bad });
+    }
+  } else {
+    try { if (B) mo = lineMotif(fenA, B.pv, 0); } catch (e) {}
+    var tail = replySan ? "<b>" + esc(replySan) + "</b>" + (mo ? threadText(replySan, laterText(mo, true)) : ".") : "";
+    if (kindOf(rep, i)) html = "A slip by " + esc(g.opp) + ": <b>" + esc(bestSan) + "</b> was better." + (tail ? " You can punish it with " + tail : "");
+    else html = (A.pv[0] === uci ? "A good move from " + esc(g.opp) + ", the engine’s first choice." : "A reasonable move from " + esc(g.opp) + ".") + (tail ? " Your best reply is " + tail : "");
+    if (reply) arrows.push({ from: reply.from, to: reply.to, c: ARROW.good });
+  }
+  return { html: html, arrows: arrows };
+}
+async function askCoach(kind) {
+  var G = state.game; if (!G || !G.report) return;
+  var ask = G.ask = { kind: kind, ply: G.ply, busy: true, html: "", arrows: [] };
+  G.showBest = false; renderGame();
+  var alive = function () { return state.game === G && G.ask === ask; };
+  try {
+    var eng = await getEngine(), out = kind === "threat" ? await findThreat(eng, G.fens[G.ply], G.meta.color === "white") : await whyMove(eng, G, G.ply - 1);
+    ask.html = out.html; ask.arrows = out.arrows;
+  } catch (e) { ask.html = esc(e.message || "The engine isn’t available right now."); }
+  ask.busy = false;
+  if (alive()) renderGame();
+}
 // Move to another position in the open game; single steps slide the piece.
 function gameGo(ply) {
   var G = state.game; if (!G) return;
   ply = Math.max(0, Math.min(G.sans.length, ply));
   if (ply === G.ply && !G.showBest) return;
   var from = G.showBest ? -9 : G.ply, flip = G.meta.color === "black";
-  G.ply = ply; G.showBest = false; renderGame();
+  G.ply = ply; G.showBest = false; G.ask = null; renderGame();
   if (ply === from + 1) { slidePiece(G.moves[ply - 1].from, G.moves[ply - 1].to, flip); moveSound(G.sans[ply - 1]); }
   else if (ply === from - 1) { slidePiece(G.moves[ply].to, G.moves[ply].from, flip); sfx("move"); }
 }
 function scrubTo(x) {
   var graph = $("#graph"), G = state.game; if (!graph || !G) return;
   var r = graph.getBoundingClientRect(), ply = Math.max(0, Math.min(G.sans.length, Math.round((x - r.left) / r.width * G.sans.length)));
-  if (ply !== G.ply || G.showBest) { G.ply = ply; G.showBest = false; renderGame(); }
+  if (ply !== G.ply || G.showBest) { G.ply = ply; G.showBest = false; G.ask = null; renderGame(); }
 }
 document.addEventListener("pointermove", function (e) { if (state.scrub && state.game) scrubTo(e.clientX); });
 document.addEventListener("pointerup", function (e) {
@@ -4121,14 +4304,14 @@ function openAnalysis(from) {
     flip = g.color === "black"; title = (g.color === "white" ? "White" : "Black") + " vs " + g.opp;
   } else { c = new Chess(); from = null; }
   if (state.game) { state.game.closed = true; state.game = null; }
-  state.train = { mode: "analysis", t: { chess: c, sel: null }, redo: redo, flip: flip, title: title, showBest: true, ev: null, token: 0, returnGame: from, grades: {}, pending: null };
+  state.train = { mode: "analysis", t: { chess: c, sel: null }, redo: redo, flip: flip, title: title, showBest: true, ev: null, token: 0, returnGame: from, grades: {}, said: {}, pending: null, threat: null };
   render(); window.scrollTo(0, 0);
   analysisThink();
 }
 // Ask the engine about the position on the board: a quick look first, then a deeper one.
 async function analysisThink() {
   var A = state.train, c = A.t.chess, fen = c.fen(), token = ++A.token;
-  A.ev = null; A.deep = false; A.engineError = "";
+  A.ev = null; A.deep = false; A.engineError = ""; A.threat = null;
   if (c.game_over()) return;
   var sign = c.turn() === "w" ? 1 : -1;
   var toWhite = function (r) { return { cp: r.cp === null ? null : r.cp * sign, mate: r.mate === null ? null : r.mate * sign, pv: r.pv }; };
@@ -4150,13 +4333,25 @@ function analysisGrade() {
   var A = state.train, p = A.pending, n = A.t.chess.history().length;
   if (!p || p.n !== n || !p.prev || !A.ev) return;
   var before = p.white ? winPct(p.prev) : 100 - winPct(p.prev), after = p.white ? winPct(A.ev) : 100 - winPct(A.ev);
-  A.grades[n] = gradeMove(before, after, (p.prev.pv[0] || "").slice(0, 4) === p.uci.slice(0, 4));
+  var grade = A.grades[n] = gradeMove(before, after, (p.prev.pv[0] || "").slice(0, 4) === p.uci.slice(0, 4));
+  // The coach's comment on the move, in the same words as a game review.
+  var bestSan = sanOf(p.fen, p.prev.pv[0]), text = "";
+  try {
+    if (grade === "blunder" || grade === "mistake" || grade === "inaccuracy") {
+      var s = p.white ? 1 : -1, mateIn = p.prev.mate !== null && p.prev.mate * s > 0 && !(A.ev.mate !== null && A.ev.mate * s > 0) ? Math.abs(p.prev.mate) : 0;
+      var ex = explain(p.fen, p.uci, p.prev.pv, A.ev.pv, p.prev, A.ev, p.white, mateIn, bestSan), named = bestSan && ex.why.indexOf(bestSan) >= 0;
+      var does = bestSan && !named ? bestDoes(p.fen, p.uci, p.prev.pv, A.ev.pv, p.prev, A.ev, p.white) : "";
+      text = esc(ex.why) + (bestSan && !named ? " Better was <b>" + esc(bestSan) + "</b>" + (does ? ", which " + esc(does) : "") + "." : "");
+    } else if (grade === "good" && bestSan) text = "Fine. The engine’s first choice was <b>" + esc(bestSan) + "</b>, but there is little in it.";
+    else if (grade === "best") text = "The engine’s first choice.";
+  } catch (e) {}
+  A.said[n] = text;
 }
 function analysisMove(move) {
-  var A = state.train, c = A.t.chess, prev = A.ev, white = c.turn() === "w", m = c.move(move); if (!m) return;
+  var A = state.train, c = A.t.chess, prev = A.ev, white = c.turn() === "w", before = c.fen(), m = c.move(move); if (!m) return;
   var n = c.history().length;
-  Object.keys(A.grades).forEach(function (k) { if (+k >= n) delete A.grades[k]; });      // a new move replaces the old continuation
-  A.pending = { n: n, prev: prev, white: white, uci: m.from + m.to + (m.promotion || "") };
+  Object.keys(A.grades).forEach(function (k) { if (+k >= n) { delete A.grades[k]; delete A.said[k]; } });      // a new move replaces the old continuation
+  A.pending = { n: n, prev: prev, white: white, uci: m.from + m.to + (m.promotion || ""), fen: before };
   A.redo = [];
   analysisThink();                          // clears the old evaluation straight away, then fills in the new one
   renderAnalysis(); slidePiece(m.from, m.to, A.flip); moveSound(m.san);
@@ -4195,10 +4390,14 @@ function renderAnalysis() {
   else {
     var best = A.ev.pv[0], line = lineSan(fen, A.ev.pv, 6).join(" "), w = winPct(A.ev);
     if (A.showBest && best) o.arrow = uciToMove(best);
+    if (A.threat && A.threat.fen === fen && A.threat.arrows.length) { o.arrow = null; o.arrows = A.threat.arrows; }
     bar = evalBar(A.flip ? 100 - w : w, !A.flip);
     info = '<div class="verdict"><span class="num">' + evalText(A.ev, 1) + '</span> <span style="font:500 15px var(--ui)">' + evalWords(A.ev) + '</span></div>' +
       (grade ? '<p class="small" style="margin-top:6px"><span class="tag" style="background:' + MOVE_CLASS[grade].c + ';color:#fff;font-weight:600;padding:2px 8px;border-radius:99px">' + MOVE_CLASS[grade].word + '</span> <b class="num" style="font-size:16px">' + esc(last.san) + '</b></p>' : '') +
-      '<p class="small" style="margin-top:6px"><span class="muted">' + (c.turn() === "w" ? "White" : "Black") + ' to move. Best line' + (A.deep ? "" : " (still thinking)") + ':</span> <b class="num" style="font-size:16px;font-weight:500">' + esc(line) + '</b></p>';
+      '<p class="small" style="margin-top:6px"><span class="muted">' + (c.turn() === "w" ? "White" : "Black") + ' to move. Best line' + (A.deep ? "" : " (still thinking)") + ':</span> <b class="num" style="font-size:16px;font-weight:500">' + esc(line) + '</b></p>' +
+      (grade && grade !== "book" && A.said[hist.length] ? coachSay(A.said[hist.length]) : '') +
+      '<div class="ask"><button id="athreat" aria-pressed="' + !!(A.threat && A.threat.fen === fen) + '">What’s the threat?</button></div>' +
+      (A.threat && A.threat.fen === fen ? coachSay(A.threat.busy ? THINKING : A.threat.html) : '');
   }
   var strip = hist.map(function (m, k) {
     return (k % 2 === 0 ? '<span class="no">' + (k / 2 + 1) + '.</span>' : '') + '<button disabled class="' + (k === hist.length - 1 ? "cur" : "") + '">' + esc(m.san) + '</button>';
@@ -4219,7 +4418,15 @@ function renderAnalysis() {
   $(".nav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; analysisStep(d === "start" || d === "prev" ? -1 : 1, d === "start" || d === "end"); };
   $("#aflip").onclick = function () { A.flip = !A.flip; renderAnalysis(); };
   $("#abest").onclick = function () { A.showBest = !A.showBest; renderAnalysis(); };
-  $("#anew").onclick = function () { A.t = { chess: new Chess(), sel: null }; A.redo = []; A.title = "Analysis board"; A.returnGame = null; analysisThink(); renderAnalysis(); };
+  $("#anew").onclick = function () { A.t = { chess: new Chess(), sel: null }; A.redo = []; A.grades = {}; A.said = {}; A.title = "Analysis board"; A.returnGame = null; analysisThink(); renderAnalysis(); };
+  if ($("#athreat")) $("#athreat").onclick = async function () {
+    if (A.threat && A.threat.fen === fen) { A.threat = null; return renderAnalysis(); }
+    var T = A.threat = { fen: fen, busy: true, html: "", arrows: [] }; renderAnalysis();
+    try { var th = await findThreat(await getEngine(), fen, null); T.html = th.html; T.arrows = th.arrows; }
+    catch (e) { T.html = esc(e.message || "The engine isn’t available right now."); }
+    T.busy = false;
+    if (state.train === A && A.threat === T) renderAnalysis();
+  };
   if (!over) bindBoard(A.t, A.flip, analysisMove);
 }
 
@@ -4306,6 +4513,16 @@ function clockSection() {
   if (total > 0) notes.push("Where your clock goes: opening " + pct(cs.phase.o, total) + ", middlegame " + pct(cs.phase.m, total) + ", endgame " + pct(cs.phase.e, total) + ".");
   return html + notes.map(function (t) { return '<p>' + t + '</p>'; }).join("");
 }
+// What kinds of mistake you make most, from the analyses that recorded a reason for each one.
+function habitSection() {
+  var n = {}, total = 0;
+  analysedGames().forEach(function (x) { x.rep.moments.forEach(function (m) { var k = mistakeGroup(m.t); if (k) { n[k] = (n[k] || 0) + 1; total++; } }); });
+  if (total < 5) return "";
+  var keys = Object.keys(n).sort(function (a, b) { return n[b] - n[a]; });
+  return '<h2 class="with-face">' + coachFace() + 'Your mistakes by kind</h2><p class="muted">From ' + plural(total, "mistake") + ' and blunders I could put a reason to.</p><ul class="rows">' + keys.map(function (k) {
+    return '<li class="row"><div class="row-top"><span class="name">' + MISTAKE_GROUPS[k].name + '</span><span class="val">' + pct(n[k], total) + '</span></div><div class="bar"><i style="width:' + n[k] / n[keys[0]] * 100 + '%;background:var(--warn)"></i></div></li>';
+  }).join("") + '</ul><div class="note">' + MISTAKE_GROUPS[keys[0]].tip + '</div>';
+}
 function renderStats() {
   var all = state.games.filter(function (g) { return !g.local; }), n = all.length;
   var c = function (f) { return all.filter(f).length; };
@@ -4352,6 +4569,7 @@ function renderStats() {
       html += '<div class="note">Your weakest phase is the ' + weak.toLowerCase() + '. ' + tips[weak] + '</div>';
     }
     if (done.length < 10) html += '<p class="small muted">With only a few analysed games these numbers jump around.</p>';
+    html += habitSection();
     html += clockSection();
   }
   var left = state.games.filter(function (g) { return !g.a && !g.skip; }).length;
