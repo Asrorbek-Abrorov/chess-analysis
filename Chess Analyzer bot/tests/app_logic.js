@@ -1,0 +1,139 @@
+/* Runs pieces of the web app (index.html) outside a browser, for the tests in test_app_logic.py.
+
+   Usage:  node app_logic.js <path to index.html>      a JSON job on standard input, JSON results on standard output
+
+   The page's two scripts are loaded as they are, with a stand-in for the browser (no screen, no network,
+   no real engine). The part that starts the app is left out, so nothing is drawn; the functions are then
+   called directly. Needs only Node itself: no packages. */
+"use strict";
+var fs = require("fs"), vm = require("vm");
+
+var html = fs.readFileSync(process.argv[2], "utf8");
+var scripts = [], re = /<script>([\s\S]*?)<\/script>/g, found;
+while ((found = re.exec(html))) scripts.push(found[1]);
+if (scripts.length !== 2) throw new Error("expected two scripts in index.html, found " + scripts.length);
+var start = scripts[1].indexOf("/* ---------- start ---------- */");
+if (start < 0) throw new Error("the start marker is missing from index.html");
+var app = scripts[1].slice(0, start);
+
+// Anything the page asks of the browser gets this: an object that can be called, read and written, and
+// that answers every question with itself. As text it is empty.
+function blank() {
+  var f = function () {};
+  var p = new Proxy(f, {
+    get: function (t, k) {
+      if (k === Symbol.toPrimitive) return function () { return ""; };
+      if (k === "toString" || k === "valueOf") return function () { return ""; };
+      if (k === "length") return 0;
+      if (k === "then") return undefined;                 // not a promise
+      if (k in t) return t[k];
+      return p;
+    },
+    set: function (t, k, v) { t[k] = v; return true; },
+    apply: function () { return p; },
+    construct: function () { return p; }
+  });
+  return p;
+}
+var saved = {};
+var box = {
+  console: console, setTimeout: setTimeout, clearTimeout: clearTimeout, setInterval: function () { return 0; }, clearInterval: function () {},
+  localStorage: {
+    getItem: function (k) { return Object.prototype.hasOwnProperty.call(saved, k) ? saved[k] : null; },
+    setItem: function (k, v) { saved[k] = String(v); }, removeItem: function (k) { delete saved[k]; },
+    key: function (i) { return Object.keys(saved)[i] || null; }, get length() { return Object.keys(saved).length; }
+  },
+  document: blank(), navigator: { userAgent: "node", onLine: false }, location: { search: "", hash: "", href: "http://localhost/", pathname: "/" },
+  history: blank(), fetch: function () { return Promise.reject(new Error("no network in tests")); },
+  requestAnimationFrame: function () { return 0; }, cancelAnimationFrame: function () {}, matchMedia: function () { return { matches: false, addEventListener: function () {}, addListener: function () {} }; },
+  addEventListener: function () {}, removeEventListener: function () {}, scrollTo: function () {}, innerWidth: 400, innerHeight: 800,
+  URL: URL, URLSearchParams: URLSearchParams, performance: { now: function () { return Date.now(); } }
+};
+["getComputedStyle", "Blob", "Worker", "Audio", "AudioContext", "webkitAudioContext", "Image", "FileReader", "MutationObserver", "ResizeObserver",
+  "IntersectionObserver", "screen", "visualViewport", "speechSynthesis", "caches", "indexedDB", "sessionStorage", "alert", "confirm", "prompt", "open", "close"]
+  .forEach(function (name) { box[name] = blank(); });
+box.window = box; box.self = box; box.globalThis = box;
+vm.createContext(box);
+vm.runInContext(scripts[0], box, { filename: "chess.js", timeout: 20000 });
+vm.runInContext(app, box, { filename: "app.js", timeout: 20000 });
+
+/* The stand-in engine. bot's tests have the same one in Python (ScriptedEngine in test_app_logic.py), so
+   the page and the bot can be given one game and must come to the same report.
+     score: a number worked out from the position alone (pieces and side to move), from White's side
+     best move: the first legal move in alphabetical order; the second line is the next one, 50 lower */
+function scoreOf(fen) {
+  var text = fen.split(" ").slice(0, 2).join(" "), h = 7;
+  for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) % 1000003;
+  return h % 601 - 300;
+}
+function legalUci(fen) {
+  return new box.Chess(fen).moves({ verbose: true }).map(function (m) { return m.from + m.to + (m.promotion || ""); }).sort();
+}
+var fakeEngine = {
+  looks: 0,
+  newGame: function () { return Promise.resolve(); },
+  analyse: function (fen, ms, lines) {
+    this.looks++;
+    var white = fen.split(" ")[1] === "w", cp = scoreOf(fen) * (white ? 1 : -1), moves = legalUci(fen);
+    var out = { cp: cp, mate: null, pv: moves.slice(0, 1) };
+    if (lines > 1) out.alts = [{ cp: cp, mate: null, pv: moves.slice(0, 1) }].concat(moves[1] ? [{ cp: cp - 50, mate: null, pv: [moves[1]] }] : []);
+    return Promise.resolve(out);
+  }
+};
+box.getEngine = function () { return Promise.resolve(fakeEngine); };
+
+function plain(x) { return x === undefined ? null : JSON.parse(JSON.stringify(x)); }
+
+async function main() {
+  var job = JSON.parse(fs.readFileSync(0, "utf8")), out = {};
+  out.bookSize = vm.runInContext("BOOK.length", box);
+  out.constants = plain(vm.runInContext("({ BLUNDER: BLUNDER, MISTAKE: MISTAKE, INACCURACY: INACCURACY, KIND_CODE: KIND_CODE, RATING_CURVE: RATING_CURVE, MOVE_CLASS: Object.keys(MOVE_CLASS) })", box));
+  out.classify = (job.classify || []).map(function (m) { return box.classifyMove(m); });
+  out.est = (job.est || []).map(function (a) { return box.estRating(a[0], a[1], a[2]); });
+  out.book = (job.book || []).map(function (sans) { var b = box.bookInfo(sans); return { n: b.n, eco: b.eco, name: b.name, last: box.isBook(sans, sans.length), first: sans.length ? box.isBook(sans, 1) : false }; });
+  out.links = (job.links || []).map(function (w) { return plain(box.parseLink(w)); });
+  out.kindOf = (job.kindOf || []).map(function (k) { return box.kindOf({ kinds: k }, 0); });
+  out.moveClass = (job.moveClass || []).map(function (a) { return box.moveClass(a[0], { kinds: a[1] }, a[2]); });
+  out.games = [];
+  for (var i = 0; i < (job.games || []).length; i++) {
+    var g = job.games[i];
+    try { out.games.push(plain(await box.analyseGame({ id: "t" + i, pgn: g.pgn, color: g.color, ur: g.ur || 0, or: g.or || 0 }))); }
+    catch (e) { out.games.push({ error: String(e && e.message || e) }); }
+  }
+  out.hydrated = (job.hydrate || []).map(function (h) {
+    var g = { id: "h", pgn: h.pgn, color: h.color }, rep = h.report, rp = box.replay(h.pgn);
+    var first = box.hydrateReport(g, rep, rp), second = box.hydrateReport(g, rep, rp);
+    return { changed: first, again: second, report: plain(rep) };
+  });
+  // ----- the board, the players' bars, labels, follow-up lines and the share card (step 6) -----
+  out.look = plain(vm.runInContext("({ boards: BOARDS, board: state.board, callouts: CALLOUTS, strip: STRIP_ICON, classes: MOVE_CLASS, pieces: Object.keys(PIECE_ART) })", box));
+  out.material = (job.material || []).map(function (fen) { return plain(box.material(fen)); });
+  out.callouts = (job.callouts || []).map(function (a) { box.state.fun = !!a[1]; var t = box.calloutText(a[0]); box.state.fun = false; return t; });
+  out.hud = (job.hud || []).map(function (p) { return box.hudHtml(p); });
+  out.clockOf = (job.clockOf || []).map(function (a) { return box.clockOf(a[0], a[1], a[2]); });
+  out.follow = (job.follow || []).map(function (f) {
+    var F = box.makeFollow(f.fen, f.list, ["#111111", "#222222"], f.limit);
+    if (!F) return null;
+    if (f.extra) F.extra = f.extra;
+    return { base: F.base, step: F.step, sans: F.moves.map(function (m) { return m.san; }), fens: F.moves.map(function (m) { return m.fen; }),
+      arrows: plain(box.followArrows(F, f.from || 0)) };
+  });
+  out.bestFollow = (job.bestFollow || []).map(function (b) {
+    var rp = box.replay(b.pgn), F = box.bestFollow({ fens: rp.fens }, b.ply, b.moment);
+    return F ? { kind: F.kind, ply: F.ply, sans: F.moves.map(function (m) { return m.san; }), label: [box.followLabel(F), box.followLabel({ playing: true, step: 1, moves: F.moves }), box.followLabel({ playing: false, step: F.moves.length, moves: F.moves })] } : null;
+  });
+  out.boards = (job.boards || []).map(function (b) {
+    var first = box.boardSvg(b.fen, !!b.flip, b.o), again = box.boardSvg(b.fen, !!b.flip, b.o);       // the second time nothing is new, so nothing is animated in
+    return { first: first, again: again };
+  });
+  out.cards = [];
+  for (var c = 0; c < (job.cards || []).length; c++) {
+    var k = job.cards[c], meta = { id: "c" + c, pgn: k.pgn, color: k.color, ur: 1500, or: 1500, opp: k.opp, opening: k.opening, result: k.result, end: 1700000000 };
+    var rp2 = box.replay(k.pgn), G = { meta: meta, report: await box.analyseGame(meta), sans: rp2.sans, moves: rp2.moves, fens: rp2.fens, ply: k.ply };
+    box.state.user = k.user || ""; box.state.board = k.board || "maple"; box.state.fun = !!k.fun;
+    out.cards.push({ move: box.cardSvg(G, false), game: box.cardSvg(G, true), cls: k.ply ? box.moveClass(G.sans, G.report, k.ply - 1) : "" });
+    box.state.user = ""; box.state.board = "maple"; box.state.fun = false;
+  }
+  process.stdout.write(JSON.stringify(out));
+}
+main().catch(function (e) { console.error(e && e.stack || e); process.exit(1); });

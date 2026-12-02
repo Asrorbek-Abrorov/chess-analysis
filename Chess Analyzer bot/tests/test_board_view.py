@@ -1,0 +1,249 @@
+"""Tests for what the web app draws on and around the board (step 6 of the plan):
+the board themes and the piece drawings, the players' bars, the labels over key moves, the numbered
+follow-up arrows, and the picture made for sharing.
+
+They run the page's own code in Node (see app_logic.js). What can only be seen (movement, colours on a
+real screen) is checked by hand in a browser.
+
+Run from the bot's folder:   python -m pytest tests -q
+"""
+import re
+import xml.etree.ElementTree as ET
+
+import chess
+import pytest
+
+from test_app_logic import NODE, OPERA, ask_page, page
+
+pytestmark = pytest.mark.skipif(NODE is None, reason="Node is needed to run the page's code")
+
+START = chess.STARTING_FEN
+SCHOLAR = "1. e4 e5 2. Qh5 Nc6 3. Bc4 Nf6 4. Qxf7#"
+
+
+def fen_after(text, like_the_page=False):
+    board = chess.Board()
+    for san in text.split():
+        board.push_san(san)
+    # the page's chess library always names the square behind a pawn that has just moved two squares
+    return board.fen(en_passant="fen") if like_the_page else board.fen()
+
+
+def brightness(colour):
+    r, g, b = (int(colour[k:k + 2], 16) for k in (1, 3, 5))
+    return 0.299 * r + 0.587 * g + 0.114 * b
+
+
+# ---------- themes, pieces, marks ----------
+
+def test_the_four_board_themes_with_maple_as_the_default():
+    look = ask_page({})["look"]
+    assert look["board"] == "maple"
+    assert {k: v["name"] for k, v in look["boards"].items()} == {
+        "maple": "Maple & Walnut", "slate": "Dark Slate", "green": "Tournament Green", "midnight": "Midnight"}
+    for theme in look["boards"].values():
+        assert re.fullmatch(r"#[0-9A-F]{6}", theme["light"]) and re.fullmatch(r"#[0-9A-F]{6}", theme["dark"])
+        # both piece colours have to stand out on both squares: the squares stay in the middle of the range
+        assert brightness(theme["light"]) - brightness(theme["dark"]) >= 60
+        assert 45 <= brightness(theme["dark"]) and brightness(theme["light"]) <= 235
+
+
+def test_the_pieces_are_drawn_by_the_page_not_written_out_as_flat_shapes():
+    look = ask_page({})["look"]
+    assert sorted(look["pieces"]) == sorted("pnbrqk")
+    assert not re.search(r'<symbol id="pc-[pnbrqk]"', page())       # the old one-colour silhouettes are gone
+    assert 'id="pdefs"' in page()
+
+
+def test_every_mark_in_the_list_of_moves_belongs_to_a_class_of_move():
+    look = ask_page({})["look"]
+    assert look["strip"] == {"brilliant": "!!", "great": "!", "best": "★", "inaccuracy": "?!", "mistake": "?", "blunder": "??", "miss": "✕"}
+    assert set(look["strip"]) <= set(look["classes"])
+    assert look["classes"]["miss"]["t"] == "✕"         # the same mark on the board and in the list
+
+
+def test_labels_over_key_moves_plain_and_fun():
+    asked = [[cls, fun] for fun in (0, 1) for cls in ("brilliant", "great", "blunder", "miss", "mate", "best", "inaccuracy", "book", "")]
+    out = ask_page({"callouts": asked})
+    assert out["callouts"][:9] == ["Brilliant !!", "Great !", "Blunder ??", "Miss", "Checkmate", "", "", "", ""]
+    fun = out["callouts"][9:]
+    assert all(fun[:5]) and fun[5:] == ["", "", "", ""]
+    assert not set(fun[:5]) & set(out["callouts"][:5])           # the fun words really are other words
+    assert set(out["look"]["callouts"]) <= set(out["look"]["classes"])
+
+
+# ---------- the players' bars ----------
+
+def test_material_counts_what_each_side_has_taken():
+    after_trade = fen_after("e4 d5 exd5 Qxd5 Nc3 Qa5")             # White took a pawn, Black took a pawn
+    queen_up = "rnb1kbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3"
+    promoted = "4k3/8/8/8/8/8/PPPPPPP1/QQ2K3 w - - 0 1"         # one pawn became a second queen: no pawn was lost
+    out = ask_page({"material": [START, after_trade, queen_up, promoted]})["material"]
+    none = {"p": 0, "n": 0, "b": 0, "r": 0, "q": 0}
+    assert out[0] == {"takenByWhite": none, "takenByBlack": none, "lead": 0}
+    assert out[1]["takenByWhite"] == dict(none, p=1) and out[1]["takenByBlack"] == dict(none, p=1) and out[1]["lead"] == 0
+    assert out[2]["takenByWhite"] == dict(none, q=1) and out[2]["takenByBlack"] == none and out[2]["lead"] == 9
+    assert out[3]["takenByBlack"] == dict(none, n=2, b=2, r=2) and out[3]["lead"] == 7 + 18
+
+
+def test_a_players_bar_shows_name_rating_clock_and_who_is_ahead():
+    queen_up = "rnb1kbnr/pppp1ppp/8/4p3/4P3/8/PPPP1PPP/RNBQKBNR w KQkq - 0 3"
+    out = ask_page({"hud": [
+        {"name": "A<b>&co", "rating": 1510, "white": True, "fen": queen_up, "clock": "4:59", "turn": True},
+        {"name": "Other", "rating": 0, "white": False, "fen": queen_up, "clock": "5:00", "turn": False},
+        {"name": "You", "rating": 0, "white": True, "fen": START, "clock": "Your move", "turn": True},
+        {"name": "Coach", "rating": 0, "white": False, "fen": START, "clock": "", "turn": False}]})["hud"]
+    ahead, behind, waiting, bare = out
+    assert "A&lt;b&gt;&amp;co" in ahead and "<b>&co" not in ahead           # a name can never bring its own HTML
+    assert ">1510<" in ahead and "+9" in ahead and ahead.count("<svg") == 1 and 'href="#pc-q"' in ahead
+    assert 'class="hud-clock on">4:59' in ahead
+    assert "hud-elo" not in behind and "+9" not in behind and behind.count("<svg") == 0
+    assert 'class="hud-clock">5:00' in behind
+    assert 'class="hud-clock on say">Your move' in waiting                  # words, not a time
+    assert "hud-clock" not in bare
+
+
+def test_the_clock_in_a_bar_is_the_time_that_side_had_left():
+    game = {"tcs": "600+5", "clk": [595, 590, 580, 571.5, 15.25]}
+    out = ask_page({"clockOf": [[game, 0, True], [game, 0, False], [game, 1, True], [game, 1, False], [game, 2, False],
+                                [game, 4, True], [game, 4, False], [game, 5, True],
+                                [{"tcs": "1/86400", "clk": []}, 3, True], [{"tcs": "600"}, 3, True]]})["clockOf"]
+    assert out == ["10:00", "10:00", "9:55", "10:00", "9:50", "9:40", "9:31", "0:15.3", "", ""]
+
+
+# ---------- follow-up lines ----------
+
+def test_a_follow_up_line_is_read_from_engine_moves_or_from_notation():
+    out = ask_page({"follow": [
+        {"fen": START, "list": ["e2e4", "e7e5", "g1f3", "b8c6"]},                    # engine moves, cut to three
+        {"fen": START, "list": ["e4", "e5", "Nf3", "Nc6"], "limit": 4},              # notation
+        {"fen": START, "list": ["e2e4", "e2e4", "g1f3"]},                            # stops at a move that cannot be played
+        {"fen": START, "list": ["e2e5"]},                                            # nothing playable: no line
+        {"fen": "not a position", "list": ["e2e4"]},
+        {"fen": START, "list": ["e2e4"]},                                            # one move: no number on the arrow
+        {"fen": START, "list": ["e2e4", "e7e5", "g1f3"], "from": 1},                 # after the first move has been played out
+        {"fen": "8/P7/8/8/8/8/8/k1K5 w - - 0 1", "list": ["a7a8q"]}]})["follow"]
+    assert out[0]["sans"] == ["e4", "e5", "Nf3"] and out[0]["step"] == 0 and out[0]["base"] == START
+    assert out[0]["fens"] == [fen_after(line, True) for line in ("e4", "e4 e5", "e4 e5 Nf3")]
+    assert out[0]["arrows"] == [{"from": "e2", "to": "e4", "c": "#111111", "n": 1}, {"from": "e7", "to": "e5", "c": "#222222", "n": 2},
+                                {"from": "g1", "to": "f3", "c": "#111111", "n": 3}]
+    assert out[1]["sans"] == ["e4", "e5", "Nf3", "Nc6"] and [a["n"] for a in out[1]["arrows"]] == [1, 2, 3, 4]
+    assert out[2]["sans"] == ["e4"]
+    assert out[3] is None and out[4] is None
+    assert out[5]["arrows"] == [{"from": "e2", "to": "e4", "c": "#111111", "n": 0}]
+    assert [(a["from"], a["n"], a["c"]) for a in out[6]["arrows"]] == [("e7", 2, "#222222"), ("g1", 3, "#111111")]
+    assert out[7]["sans"][0].startswith("a8=Q")
+
+
+def test_the_better_line_for_a_mistake_comes_from_the_stored_report():
+    pgn = "1. e4 e5 2. Nf3 Nc6 3. Bc4 Nd4 4. Nxe5 Qg5"
+    out = ask_page({"bestFollow": [
+        {"pgn": pgn, "ply": 6, "moment": {"best": "e1g1", "bestSan": "O-O", "line": "4. O-O Nxf3+ 5. Qxf3 Qf6"}},
+        {"pgn": pgn, "ply": 5, "moment": {"best": "g8f6", "bestSan": "Nf6", "line": "3… Nf6 4. d3"}},
+        {"pgn": pgn, "ply": 6, "moment": {"best": "e1g1", "bestSan": "O-O", "line": ""}},        # an old report without a line
+        {"pgn": pgn, "ply": 6, "moment": {"best": "e1g1", "bestSan": "O-O", "line": "4. Qxh7 nonsense"}}]})["bestFollow"]
+    assert out[0]["sans"] == ["O-O", "Nxf3+", "Qxf3"] and out[0]["kind"] == "best" and out[0]["ply"] == 6
+    assert out[0]["label"] == ["▶ Play follow-up", "Playing…", "↺ Play it again"]
+    assert out[1]["sans"] == ["Nf6", "d3"]
+    assert out[2]["sans"] == ["O-O"] and out[3]["sans"] == ["O-O"]              # falls back to the one better move
+
+
+# ---------- the board itself ----------
+
+def layers(svg):
+    root = ET.fromstring(svg)
+    assert root.tag == "svg" and [g.get("class") for g in root] == ["l-sq", "l-tint", "l-pc", "l-top", "l-fx"]
+    return {g.get("class"): g for g in root}
+
+
+def test_the_board_is_drawn_in_layers_with_one_group_per_piece():
+    out = ask_page({"boards": [{"fen": START}, {"fen": START, "flip": True}]})["boards"]
+    for flip, drawn in enumerate(out):
+        parts = layers(drawn["first"])
+        pieces = parts["l-pc"].findall("g")
+        assert len(pieces) == 32 and len(parts["l-sq"].findall("rect")) == 64
+        at = {g.get("data-at"): g for g in pieces}
+        assert at["e1"].get("data-p") == "K" and at["d8"].get("data-p") == "q" and at["a2"].get("data-p") == "P"
+        corner = "translate(0px,0px)"            # a8 from White's side, h1 from Black's
+        assert at["h1" if flip else "a8"].get("style").replace(" ", "").endswith(corner)
+        assert at["e1"].find("use").get("class") == "pw" and at["e8"].find("use").get("class") == "pb"
+    assert 'data-flip="0"' in out[0]["first"] and 'data-flip="1"' in out[1]["first"]
+
+
+def test_a_key_move_gets_a_label_a_glow_and_numbered_arrows_once():
+    marks = {"tints": {"e4": "rgba(210,69,47,.55)"}, "badge": {"sq": "e4", "kind": "blunder"},
+             "callout": {"sq": "e4", "kind": "blunder", "text": "Blunder ??"},
+             "arrows": [{"from": "e7", "to": "e5", "c": "#C8402C", "n": 1}, {"from": "g1", "to": "f3", "c": "#3F7CB8", "n": 2},
+                        {"from": "b8", "to": "c6", "c": "#C8402C"}]}
+    drawn = ask_page({"boards": [{"fen": fen_after("e4"), "o": marks}]})["boards"][0]
+    top = layers(drawn["first"])["l-top"]
+    classes = [el.get("class") for el in top]
+    assert classes == ["glow new", "badge-in new", "arrow new", "arrow new", "arrow new", "callout new"]      # the label is drawn last, over everything
+    assert top.find("g[@class='callout new']/text").text == "Blunder ??"
+    numbers = [g.find("g[@class='num']") for g in top.findall("g[@class='arrow new']")]
+    assert [n.find("text").text if n is not None else None for n in numbers] == ["1", "2", None]
+    # drawn again with nothing changed: the marks stay, but nothing pops in a second time and the label is gone
+    again = [el.get("class") for el in layers(drawn["again"])["l-top"]]
+    assert again == ["badge-in", "arrow", "arrow", "arrow"]
+
+
+def test_checkmate_tips_the_king_and_crowns_the_winner():
+    drawn = ask_page({"boards": [{"fen": fen_after("e4 e5 Qh5 Nc6 Bc4 Nf6 Qxf7"), "o": {"badge": {"sq": "f7", "kind": "mate"}}},
+                                 {"fen": fen_after("e4 e5 Qh5 Nc6 Bc4 Nf6")}]})["boards"]
+    parts = layers(drawn[0]["first"])
+    tipped = [g.get("data-at") for g in parts["l-pc"] if "mated" in g.get("class")]
+    assert tipped == ["e8"]
+    assert [el.get("class") for el in parts["l-top"]] == ["glow new", "badge-in new", "crown-in new"]
+    calm = layers(drawn[1]["first"])
+    assert not [g for g in calm["l-pc"] if "mated" in g.get("class")] and len(calm["l-top"]) == 0
+
+
+# ---------- the picture for sharing ----------
+
+@pytest.fixture(scope="module")
+def cards():
+    return ask_page({"cards": [
+        {"pgn": OPERA, "color": "white", "ply": 31, "opp": "D<b>&amp;C", "opening": "Philidor Defence", "result": "win", "user": "morphy"},
+        {"pgn": SCHOLAR, "color": "black", "ply": 7, "opp": "x" * 40, "opening": "", "result": "loss", "board": "slate", "fun": True},
+        {"pgn": OPERA, "color": "black", "ply": 0, "opp": "Morphy", "opening": "Philidor Defence", "result": "loss"}]})["cards"]
+
+
+def test_the_share_card_is_a_picture_that_stands_on_its_own(cards):
+    for card in cards:
+        for svg in (card["move"], card["game"]):
+            root = ET.fromstring(svg)                     # as an image it must be well-formed, or nothing is drawn
+            assert root.tag == "{http://www.w3.org/2000/svg}svg"
+            assert (root.get("width"), root.get("height"), root.get("viewBox")) == ("1080", "1350", "0 0 1080 1350")
+            # the page's styles do not reach inside a picture: every colour variable it uses is set in the picture itself
+            used = set(re.findall(r"var\(--([a-z-]+)", svg))
+            assert used and used <= set(re.findall(r"--([a-z-]+):", svg))
+            assert sorted(re.findall(r'<symbol id="pc-([a-z])"', svg)) == sorted("pnbrqk")
+            assert svg.count('class="pc') == len(re.findall(r'<use href="#pc-', svg)) > 2
+            assert "href=\"http" not in svg and "<image" not in svg and "<script" not in svg       # nothing fetched, nothing run
+            assert " new\"" not in svg                    # nothing waits for an animation that a picture never plays
+            assert "Chess analysis" in svg
+
+
+def test_the_share_card_names_the_players_and_the_result(cards):
+    first, second, third = cards
+    assert "morphy – D&lt;b&gt;&amp;amp;C" in first["game"] and "<b>" not in first["game"]
+    assert ">Won<" in first["game"] and ">Lost<" in second["game"]
+    assert "Philidor Defence" in first["game"]
+    assert "x" * 40 not in second["game"] and "x" * 17 + "…" in second["game"]        # a long name is cut, not left to run off the card
+    assert "You" in second["game"]                         # no username stored: the card says You
+    assert "--maple:#AEB9C2" in second["game"] and "--maple:#E8D5B0" in first["game"]  # the board theme in use
+
+
+def test_the_move_card_shows_the_move_and_the_game_card_the_final_position(cards):
+    first, second, third = cards
+    assert "16. Qb8+" in first["move"] and "16. Qb8+" not in first["game"]
+    board = chess.Board()
+    for san in [t for t in OPERA.split() if not t.endswith(".")][:31]:
+        board.push_san(san)
+    assert first["move"].count('class="pc') == len(board.piece_map())    # the position after 16. Qb8+
+    assert 'class="pc mated"' in first["game"] and "crown-in" in first["game"]
+    assert "%<tspan" in first["game"]                                   # both accuracies
+    # the mating move, with the fun label switched on
+    assert second["cls"] == "mate" and "4. Qxf7#" in second["move"] and "Lights out" in second["move"] and "Checkmate" in second["move"]
+    # at the start of a game there is no move to show: both cards are the whole game
+    assert third["cls"] == "" and "callout" not in third["move"]
