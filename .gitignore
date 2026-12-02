@@ -1,0 +1,46 @@
+# This repository is published by GitHub Pages: everything committed on main is public.
+
+# --- secrets ---
+token.txt
+.env
+.env.*
+!.env.example
+
+# --- local databases (SQLite and its side files) ---
+*.db*
+*.sqlite*
+
+# --- binaries and Windows shortcuts ---
+*.exe
+*.lnk
+
+# --- Stockfish distribution unpacked inside the bot folder ---
+Chess Analyzer bot/src/
+Chess Analyzer bot/wiki/
+Chess Analyzer bot/scripts/
+Chess Analyzer bot/stockfish/
+Chess Analyzer bot/AUTHORS
+Chess Analyzer bot/CITATION.cff
+Chess Analyzer bot/CONTRIBUTING.md
+Chess Analyzer bot/Copying.txt
+Chess Analyzer bot/README.md
+Chess Analyzer bot/Top CPU Contributors.txt
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# --- logs ---
+logs/
+*.log
+*.log.old
+
+# --- local tooling and private notes ---
+.claude/
+audit_report.md
+growth_plan.md
+implementation_plan.md
+fable_playbook.md
