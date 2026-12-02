@@ -2195,6 +2195,95 @@ var THINKING = '<span class="dots" role="img" aria-label="Thinking"><i></i><i></
 // One of several wordings, always the same one for the same seed, so a note reads the same each time you open it.
 function pick(seed, list) { var h = 0, t = String(seed); for (var i = 0; i < t.length; i++) h = (h * 31 + t.charCodeAt(i)) >>> 0; return list[h % list.length]; }
 
+/* ---------- links from the Telegram bot ---------- */
+// The bot's buttons and links open this page with one short word that names a game:
+//   g_<live|daily><game number>_<position or x>_<w|b>_<year and month>      e.g. g_live123456789_25_b_202612
+// position: how many moves have been played in the position to show (x: the app chooses).
+// w/b: the side the user played. year and month: when the game ended, so that month can be fetched.
+function parseLink(word) {
+  var m = /^g_(live|daily)(\d{1,20})_(\d{1,4}|x)_([wb])_(\d{4})(\d{2})$/.exec(String(word || ""));
+  if (!m || +m[6] < 1 || +m[6] > 12 || +m[5] < 2007 || +m[5] > 2099) return null;
+  return { type: m[1], num: m[2], ply: m[3] === "x" ? undefined : +m[3], color: m[4] === "w" ? "white" : "black", year: m[5], month: m[6] };
+}
+// A position from the address is shown only if it is a legal one: the engine can fail on anything else.
+function legalFen(fen) {
+  try {
+    fen = String(fen || "").trim();
+    if (!fen || fen.length > 100) return "";
+    var c = new Chess();
+    if (!c.validate_fen(fen).valid || !c.load(fen)) return "";
+    var parts = fen.split(" "), rows = parts[0];
+    if (rows.split("K").length !== 2 || rows.split("k").length !== 2) return "";      // one king each
+    if (/[pP]/.test(rows.split("/")[0] + rows.split("/")[7])) return "";              // no pawns on the first or last row
+    parts[1] = parts[1] === "w" ? "b" : "w"; parts[3] = "-";
+    if (new Chess(parts.join(" ")).in_check()) return "";                               // the side that just moved can't be in check
+    return fen;
+  } catch (e) { return ""; }
+}
+// What this page was opened with: Telegram's start word (a t.me link) or the address (a button in the chat).
+function readLaunch() {
+  var q = {}, word = "";
+  try { new URLSearchParams(window.location.search).forEach(function (v, k) { q[k] = v; }); } catch (e) {}
+  try { word = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || ""; } catch (e) {}
+  var out = { link: parseLink(word) || parseLink(q.startapp) || parseLink(q.tgWebAppStartParam), user: "", fen: "", flip: false, used: false };
+  if (/^[A-Za-z0-9_-]{3,30}$/.test(q.user || "")) out.user = q.user;
+  if (!out.link) { out.fen = legalFen(q.fen); out.flip = q.flip === "1"; }
+  return out;
+}
+var launch = readLaunch();
+function linkGame(L) {                     // the stored game a link names, or null
+  var tail = "/game/" + L.type + "/" + L.num;
+  for (var i = 0; i < state.games.length; i++) {
+    var id = String(state.games[i].id);
+    if (id.slice(-tail.length) === tail) return state.games[i];
+  }
+  return null;
+}
+function monthsAround(year, month) {       // the month itself, then the one before and the one after (a game played around midnight on the 1st)
+  var y = +year, m = +month, list = [[y, m], m === 1 ? [y - 1, 12] : [y, m - 1]], next = m === 12 ? [y + 1, 1] : [y, m + 1];
+  if (Date.UTC(next[0], next[1] - 1, 1) <= Date.now()) list.push(next);
+  return list.map(function (a) { return [String(a[0]), ("0" + a[1]).slice(-2)]; });
+}
+function linkNote(text) {                  // a line at the top of the screen while a linked game is being fetched
+  try {
+    var box = document.getElementById("linknote");
+    if (!text) { if (box && box.parentNode) box.parentNode.removeChild(box); return; }
+    if (!box) { box = document.createElement("div"); box.id = "linknote"; box.className = "note warnbar"; box.setAttribute("role", "status"); document.body.appendChild(box); }
+    box.textContent = text;
+  } catch (e) {}
+}
+// Open the game a link names. If it is not on this device yet, fetch its month first.
+async function followLink(L) {
+  var user = state.user, g = linkGame(L), problem = "";
+  if (g) return openGame(g.id, L.ply);
+  linkNote("Opening your game from Telegram…");
+  try {
+    var months = monthsAround(L.year, L.month);
+    for (var i = 0; i < months.length && !g && state.user === user; i++) {
+      await loadMonth(user, months[i][0], months[i][1]);
+      g = linkGame(L);
+    }
+  } catch (e) { problem = e.message || ""; }
+  linkNote("");
+  // The download took a moment. If the user has started something else meanwhile, leave them to it.
+  if (state.user !== user || fullScreen() || $("#pgn")) return;
+  if (g) return openGame(g.id, L.ply);
+  var other = launch.user && launch.user.toLowerCase() !== user.toLowerCase();
+  if (state.tab !== "games") { state.tab = "games"; render(); }
+  renderGames(other ? "That link is for a game of " + launch.user + ", but this app is showing the games of " + user + "."
+    : problem ? "I couldn’t open the game from Telegram. " + problem
+    : "I couldn’t find the game from that link among " + user + "’s games on Chess.com.");
+}
+// Act on what the page was opened with, once. Without a username the setup screen comes first, and
+// this runs again when the games have loaded.
+function followLaunch() {
+  if (launch.used) return;
+  if (launch.fen) { launch.used = true; openAnalysis({ fen: launch.fen, flip: launch.flip }); return; }
+  if (!launch.link || !state.user) return;
+  launch.used = true;
+  followLink(launch.link);
+}
+
 /* ---------- Chess.com ---------- */
 async function getJSON(url) {
   for (var attempt = 0; attempt < 4; attempt++) {
@@ -2247,15 +2336,32 @@ function gameFromApi(g, user) {
 // Only one download runs at a time. Asking for the same thing while it is running (the load at start-up
 // and a tap on Refresh, say) gets the answer of the running one, so no game can be added twice.
 var loadingPromise = null, loadingKey = "";
-function loadGames(user, older) {
-  var key = user.toLowerCase() + (older ? "|older" : "");
+function queueLoad(key, run) {
   if (loadingPromise && loadingKey === key) return loadingPromise;
-  var run = function () { return loadGamesNow(user, older); };
   var p = loadingPromise ? loadingPromise.then(run, run) : run();
   var done = function () { if (loadingPromise === p) { loadingPromise = null; loadingKey = ""; } };
   loadingPromise = p; loadingKey = key;
   p.then(done, done);
   return p;
+}
+function loadGames(user, older) {
+  return queueLoad(user.toLowerCase() + (older ? "|older" : ""), function () { return loadGamesNow(user, older); });
+}
+// One month only, for a link to a game that is not on this device yet. It does not mark the month as
+// loaded: the usual download still fetches it in full later.
+function loadMonth(user, year, month) {
+  return queueLoad(user.toLowerCase() + "|" + year + "/" + month, async function () {
+    var mine = state.games;
+    var data = await getJSON(API + "/player/" + encodeURIComponent(user.toLowerCase()) + "/games/" + year + "/" + month);
+    if (state.games !== mine) return 0;
+    var known = {}, added = 0; state.games.forEach(function (g) { known[g.id] = 1; });
+    (data.games || []).forEach(function (one) {
+      var g = gameFromApi(one, user);
+      if (g && !known[g.id]) { known[g.id] = 1; state.games.push(g); added++; }
+    });
+    if (added) { state.games.sort(function (a, b) { return b.end - a.end; }); saveGames(); }
+    return added;
+  });
 }
 async function loadGamesNow(user, older) {
   var mine = state.games;                  // if the list is replaced meanwhile (another username), this download is dropped
@@ -3448,7 +3554,7 @@ function render() {
   Array.prototype.forEach.call(tabs.querySelectorAll("button"), function (b) { b.setAttribute("aria-current", b.dataset.tab === state.tab ? "true" : "false"); });
   try { if (tg && tg.BackButton) { full ? tg.BackButton.show() : tg.BackButton.hide(); } } catch (e) {}
   view.onclick = null;
-  if (!state.user) return renderSetup();
+  if (!state.user && !(state.train && state.train.mode === "analysis")) return renderSetup();
   if (state.game) return renderGame();
   if (state.train) return renderTrain();        // trainers and the analysis board take the whole screen
   if (state.tab === "train") return renderTrain();
@@ -3480,8 +3586,9 @@ function renderSetup(message) {
   view.innerHTML =
     '<h1>See where your games turn</h1>' +
     coachSay('Hi, I’m your coach. Enter your Chess.com username and I’ll load your recent games and go through each one with the Stockfish engine: where you blundered, what was better, and how you played the opening, middlegame and endgame.') +
-    '<div class="field"><input type="text" id="name" placeholder="Chess.com username" autocapitalize="none" autocomplete="off" spellcheck="false" value="' + esc(state.user) + '">' +
+    '<div class="field"><input type="text" id="name" placeholder="Chess.com username" autocapitalize="none" autocomplete="off" spellcheck="false" value="' + esc(state.user || launch.user) + '">' +
     '<button class="btn" id="go">Load games</button></div>' +
+    (launch.link && !launch.used ? '<p class="muted small">The game you opened from Telegram will open as soon as your games are loaded.</p>' : '') +
     '<div id="msg">' + (message ? '<div class="note err">' + esc(message) + '</div>' : '') + '</div>';
   var input = $("#name"), go = $("#go");
   go.onclick = function () { chooseUser(input.value); };
@@ -3498,7 +3605,11 @@ async function chooseUser(raw) {
     cloud.pushSettings();
     render();
     cloud.syncReports().then(function (n) { if (n) backgroundRedraw(); });
-  } catch (e) { renderSetup(e.message || "Something went wrong."); if ($("#name")) $("#name").value = name; }
+    followLaunch();
+  } catch (e) {
+    if (fullScreen()) return;           // a position from a link is open: don't draw the setup screen over it
+    renderSetup(e.message || "Something went wrong."); if ($("#name")) $("#name").value = name;
+  }
 }
 
 /* ---------- games ---------- */
@@ -3568,7 +3679,7 @@ function openGame(id, ply) {
   if (state.train) { state.train.closed = true; state.train = null; }
   state.game = { meta: g, sans: rp.sans, fens: rp.fens, moves: rp.moves, report: store.get("rep:" + g.id, null), ply: 0, showBest: false, busy: false, error: "" };
   var G = state.game;
-  if (ply !== undefined) G.ply = ply;
+  if (ply !== undefined) G.ply = Math.max(0, Math.min(ply, rp.sans.length));
   else if (G.report && G.report.moments.length) G.ply = G.report.moments[0].ply + 1;
   render(); window.scrollTo(0, 0);
   if (!G.report) runAnalysis();
@@ -4701,15 +4812,23 @@ function renderPlay() {
 }
 
 /* ---------- analysis board: move the pieces freely, the engine keeps score ---------- */
-// from: null for a fresh board, or {id, ply} to start from a position in one of your games.
+// from: null for a fresh board, {id, ply} to start from a position in one of your games, or
+// {fen, flip} for a position that belongs to no stored game (a link from the Telegram bot).
 function openAnalysis(from) {
-  var c = new Chess(), redo = [], flip = false, title = "Analysis board", g = from ? gameById(from.id) : null;
+  var c = new Chess(), redo = [], flip = false, title = "Analysis board", g = from && from.id ? gameById(from.id) : null, start = null;
   if (g && c.load_pgn(g.pgn, { sloppy: true })) {
     while (c.history().length > from.ply) redo.push(c.undo());      // the rest of the game stays available with the forward button
     flip = g.color === "black"; title = (g.color === "white" ? "White" : "Black") + " vs " + g.opp;
-  } else { c = new Chess(); from = null; }
+  } else {
+    c = new Chess();
+    if (from && from.fen && c.load(from.fen)) {
+      flip = !!from.flip; title = "Position from Telegram";
+      start = { no: Math.max(1, parseInt(from.fen.split(" ")[5], 10) || 1), white: c.turn() === "w" };      // for numbering the moves
+    } else c = new Chess();
+    from = null;
+  }
   if (state.game) { state.game.closed = true; state.game = null; }
-  state.train = { mode: "analysis", t: { chess: c, sel: null }, redo: redo, flip: flip, title: title, showBest: true, ev: null, token: 0, returnGame: from, grades: {}, said: {}, pending: null, threat: null };
+  state.train = { mode: "analysis", t: { chess: c, sel: null }, redo: redo, flip: flip, title: title, showBest: true, ev: null, token: 0, returnGame: from, grades: {}, said: {}, pending: null, threat: null, start: start };
   render(); window.scrollTo(0, 0);
   analysisThink();
 }
@@ -4784,7 +4903,7 @@ function renderAnalysis() {
   var last = hist.length ? hist[hist.length - 1] : null;
   var sans = hist.map(function (m) { return m.san; });
   var g = A.grades[hist.length], bad = g === "blunder" || g === "mistake" || g === "inaccuracy";
-  var grade = !last ? "" : c.in_checkmate() ? "mate" : bad ? g : isBook(sans, hist.length) ? "book" : g || "";
+  var grade = !last ? "" : c.in_checkmate() ? "mate" : bad ? g : !A.start && isBook(sans, hist.length) ? "book" : g || "";
   if (last) o.tints[last.from] = o.tints[last.to] = grade ? MOVE_CLASS[grade].tint : TINT.last;
   if (grade) o.badge = { sq: last.to, kind: grade };
   var over = c.in_checkmate() ? (c.turn() === "w" ? "Black" : "White") + " wins by checkmate" : c.in_stalemate() ? "Stalemate: a draw" : c.game_over() ? "Draw" : "";
@@ -4804,8 +4923,9 @@ function renderAnalysis() {
       '<div class="ask"><button id="athreat" aria-pressed="' + !!(A.threat && A.threat.fen === fen) + '">What’s the threat?</button></div>' +
       (A.threat && A.threat.fen === fen ? coachSay(A.threat.busy ? THINKING : A.threat.html) : '');
   }
+  var first = A.start || { no: 1, white: true }, shift = first.white ? 0 : 1;      // a position from a link may start at any move, with Black to play
   var strip = hist.map(function (m, k) {
-    return (k % 2 === 0 ? '<span class="no">' + (k / 2 + 1) + '.</span>' : '') + '<button disabled class="' + (k === hist.length - 1 ? "cur" : "") + '">' + esc(m.san) + '</button>';
+    return ((k + shift) % 2 === 0 ? '<span class="no">' + (first.no + (k + shift) / 2) + '.</span>' : k === 0 ? '<span class="no">' + first.no + '…</span>' : '') + '<button disabled class="' + (k === hist.length - 1 ? "cur" : "") + '">' + esc(m.san) + '</button>';
   }).join("") + A.redo.slice().reverse().map(function (m) { return '<button disabled style="opacity:.4">' + esc(m.san) + '</button>'; }).join("");
   view.className = "view"; view.innerHTML = '<div class="g-head"><div><button class="back" id="back">‹ Back</button><div class="who">' + esc(A.title) + '</div>' +
     '<div class="small muted">Move the pieces for both sides. Drag a piece, or tap it and then its square.</div></div></div>' +
@@ -4823,7 +4943,7 @@ function renderAnalysis() {
   $(".nav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; analysisStep(d === "start" || d === "prev" ? -1 : 1, d === "start" || d === "end"); };
   $("#aflip").onclick = function () { A.flip = !A.flip; renderAnalysis(); };
   $("#abest").onclick = function () { A.showBest = !A.showBest; renderAnalysis(); };
-  $("#anew").onclick = function () { A.t = { chess: new Chess(), sel: null }; A.redo = []; A.grades = {}; A.said = {}; A.title = "Analysis board"; A.returnGame = null; analysisThink(); renderAnalysis(); };
+  $("#anew").onclick = function () { A.t = { chess: new Chess(), sel: null }; A.redo = []; A.grades = {}; A.said = {}; A.title = "Analysis board"; A.returnGame = null; A.start = null; analysisThink(); renderAnalysis(); };
   if ($("#athreat")) $("#athreat").onclick = async function () {
     if (A.threat && A.threat.fen === fen) { A.threat = null; return renderAnalysis(); }
     var T = A.threat = { fen: fen, busy: true, html: "", arrows: [] }; renderAnalysis();
@@ -5113,6 +5233,7 @@ async function scoutAnalyse() {
 
 /* ---------- start ---------- */
 render();
+followLaunch();
 (async function () {
   var cloudUser = "";
   try { cloudUser = await cloud.pullSettings(); } catch (e) {}
