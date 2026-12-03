@@ -100,7 +100,11 @@ WEBAPP_URL = "https://asrorbek-abrorov.github.io/chess-analysis/"
 BOT_APP_LINK = ""
 
 # A move is judged by how much it lowers your winning chances (in percentage points).
-BLUNDER, MISTAKE, INACCURACY = 15, 10, 5
+# A move is classed by the winning chances it loses, in percentage points. The bands are the ones Chess.com
+# publishes for its game review: under 2 excellent, under 5 good, then inaccuracy, mistake and blunder.
+BLUNDER, MISTAKE, INACCURACY, EXCELLENT = 20, 10, 5, 2
+WINNING = 70        # chances from which a position counts as winning (see classify_move)
+RULES = 2           # goes up when the rules for classing moves change; the web app has the same number
 
 # ----------------------------------------------------------------------------
 # Internals
@@ -442,28 +446,45 @@ def score_dict(score):
 
 
 # How each class of move is written in the report's `kinds` text, one letter per move ("-" for an ordinary move).
-KIND_CODE = {"blunder": "b", "mistake": "m", "inaccuracy": "i", "miss": "x", "forced": "f", "best": "s"}
+KIND_CODE = {"blunder": "b", "mistake": "m", "inaccuracy": "i", "miss": "x", "forced": "f", "best": "s", "excellent": "e"}
 PHASE_CODE = {"open": "o", "mid": "m", "end": "e"}
 BAD_KINDS = ("blunder", "mistake", "miss")
 
 
-def classify_move(drop, best, missed_mate=False, legal=2, gift=False, was=0.0, after=0.0):
+def classify_move(drop, best, missed_mate=False, legal=2, gift=False, was=0.0, after=0.0, before=0.0):
     """The class of one move. The web app has the same rule (classifyMove in index.html).
     drop: winning chances lost by the move, in points.   best: it was the engine's first choice.
     legal: how many legal moves there were.
-    gift: the opponent's previous move was a mistake or a blunder.
-    was: the mover's chances before that previous move.   after: the mover's chances after this move.
+    gift: the opponent has just slipped (see slip_before).   was: the mover's chances before that slip.
+    before: the mover's chances before this move.   after: the mover's chances after it.
 
     Forced: there was nothing else to play.
-    Miss: the opponent slipped, and this move let the chance go without making things worse than
-    they were before the slip. A move that does make them worse is a mistake or a blunder as usual."""
+    Miss: the opponent slipped and this move let the chance go. Either it left things no worse than
+    they were before the slip, or the slip had handed the mover a winning position that this move gave
+    back (Chess.com: a missed opportunity to gain a winning position, often with an equal or worse
+    outcome). A bad move that does neither is a mistake or a blunder as usual."""
     if legal == 1:
         return "forced"
     kind = ("blunder" if drop >= BLUNDER else "mistake" if drop >= MISTAKE or missed_mate
-            else "inaccuracy" if drop >= INACCURACY else "best" if best else "")
-    if kind in ("blunder", "mistake") and gift and after >= was - INACCURACY:
+            else "inaccuracy" if drop >= INACCURACY else "best" if best
+            else "excellent" if drop < EXCELLENT else "")
+    if kind in ("blunder", "mistake") and gift and (after >= was - INACCURACY or (was < WINNING <= before)):
         return "miss"
     return kind
+
+
+def slip_before(plies, index):
+    """The opponent's slip that move `index` can still answer: their last move, or the one before it
+    when both sides have played sound moves since (the chance is still on the board). plies: the moves
+    judged so far, each with "kind" and "before". Returns that move, or None. Same rule as slipBefore
+    in index.html."""
+    at = lambda k: plies[k] if 0 <= k < len(plies) else None
+    bad = lambda p: bool(p) and p["kind"] in BAD_KINDS
+    if bad(at(index - 1)):
+        return at(index - 1)
+    if bad(at(index - 3)) and not bad(at(index - 2)) and at(index - 2)["kind"] != "inaccuracy":
+        return at(index - 3)
+    return None
 
 
 # Accuracy -> the rating that usually plays that accurately. Between two points the line is straight.
@@ -549,7 +570,8 @@ async def analyse_game(pgn_text, user_color, progress=None, ratings=(0, 0)):
     The report is "version 2", the same shape the web app saves, so one day both can read each other's:
         v: 2, src: "bot"
         wp       the user's winning chances (0-100) at every position, n+1 numbers for n moves
-        kinds    one letter per move: b blunder, m mistake, i inaccuracy, x miss, f forced, s best, - other
+        kinds    one letter per move: b blunder, m mistake, i inaccuracy, x miss, f forced, s best, e excellent, - other
+        rules    which set of rules classed the moves (RULES)
         phases   one letter per move: o opening, m middlegame, e endgame
         moments  the user's blunders, mistakes and misses (see below)
         ph       per phase {o, m, e}: the user's accuracy, moves, blunders and mistakes
@@ -611,10 +633,10 @@ async def analyse_game(pgn_text, user_color, progress=None, ratings=(0, 0)):
         pov_after = chess.engine.PovScore(score_after, chess.WHITE).pov(mover)
         missed_mate = (pov_before.is_mate() and pov_before.mate() > 0
                        and not (pov_after.is_mate() and pov_after.mate() > 0) and best != move)
-        prev = plies[-1] if plies else None
+        slip = slip_before(plies, index)
         kind = classify_move(drop, best == move, missed_mate, board.legal_moves.count(),
-                             gift=bool(prev and prev["kind"] in BAD_KINDS),
-                             was=100 - prev["before"] if prev else 0.0, after=after)
+                             gift=bool(slip), was=100 - slip["before"] if slip else 0.0,
+                             after=after, before=before)
         entry = {"mover": mover, "phase": phase, "acc": accuracy, "kind": kind, "before": before}
         if mover == me and kind in BAD_KINDS:
             after_board = board.copy(stack=False)
@@ -646,7 +668,7 @@ async def analyse_game(pgn_text, user_color, progress=None, ratings=(0, 0)):
                                "blunder": count(part, "blunder"), "mistake": count(part, "mistake")}
     acc, opp_acc = average(mine), average(theirs)
     return {
-        "v": 2, "src": "bot",
+        "v": 2, "src": "bot", "rules": RULES,
         "wp": [half_up(win_pct(score) if me == chess.WHITE else 100 - win_pct(score)) for score, _ in positions],
         "kinds": "".join(KIND_CODE.get(p["kind"], "-") for p in plies),
         "phases": "".join(PHASE_CODE[p["phase"]] for p in plies),

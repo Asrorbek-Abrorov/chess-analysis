@@ -87,8 +87,16 @@ function plain(x) { return x === undefined ? null : JSON.parse(JSON.stringify(x)
 async function main() {
   var job = JSON.parse(fs.readFileSync(0, "utf8")), out = {};
   out.bookSize = vm.runInContext("BOOK.length", box);
-  out.constants = plain(vm.runInContext("({ BLUNDER: BLUNDER, MISTAKE: MISTAKE, INACCURACY: INACCURACY, KIND_CODE: KIND_CODE, RATING_CURVE: RATING_CURVE, MOVE_CLASS: Object.keys(MOVE_CLASS) })", box));
+  out.constants = plain(vm.runInContext("({ BLUNDER: BLUNDER, MISTAKE: MISTAKE, INACCURACY: INACCURACY, EXCELLENT: EXCELLENT, WINNING: WINNING, RULES: RULES, KIND_CODE: KIND_CODE, RATING_CURVE: RATING_CURVE, MOVE_CLASS: Object.keys(MOVE_CLASS) })", box));
   out.classify = (job.classify || []).map(function (m) { return box.classifyMove(m); });
+  // which earlier move counts as the opponent's slip (its place in the list, or -1), and what counts as giving material up
+  out.slips = (job.slips || []).map(function (s) { var plies = s.kinds.map(function (k) { return { kind: k, before: 50 }; }); return plies.indexOf(box.slipBefore(plies, s.i)); });
+  out.sacs = (job.sacs || []).map(function (s) {
+    var c = new box.Chess(s.fen), m = c.move(s.san); if (!m) return null;
+    return { offers: box.offersPiece(s.fen, c.fen(), m.to), uncovers: box.uncoversPiece(s.fen, c.fen(), m.to) };
+  });
+  out.grades = (job.grades || []).map(function (g) { return box.gradeMove(g[0], g[1], g[2]); });
+  out.classOf = (job.classOf || []).map(function (c) { return box.moveClass(c.sans, { kinds: c.kinds }, c.i); });
   out.est = (job.est || []).map(function (a) { return box.estRating(a[0], a[1], a[2]); });
   out.book = (job.book || []).map(function (sans) { var b = box.bookInfo(sans); return { n: b.n, eco: b.eco, name: b.name, last: box.isBook(sans, sans.length), first: sans.length ? box.isBook(sans, 1) : false }; });
   out.links = (job.links || []).map(function (w) { return plain(box.parseLink(w)); });

@@ -173,47 +173,85 @@ def test_book_moves_are_classed_as_book_and_bad_moves_keep_their_class():
 # ---------- Miss and Forced: one rule in two places ----------
 
 CASES = [
-    # drop, best, missed_mate, legal, gift, was, after
-    (0, True, False, 20, False, 0, 50),        # best
-    (0, False, False, 20, False, 0, 50),       # ordinary
-    (4.9, False, False, 20, False, 0, 50),
-    (5, False, False, 20, False, 0, 50),       # inaccuracy
-    (10, False, False, 20, False, 0, 50),      # mistake
-    (15, False, False, 20, False, 0, 50),      # blunder
-    (2, False, True, 20, False, 0, 90),        # a missed mate is at least a mistake
-    (40, False, False, 1, False, 0, 10),       # forced: only one legal move, whatever the engine says
-    (0, True, False, 1, False, 0, 50),         # forced
-    (30, False, False, 20, True, 50, 60),      # miss: they slipped, you ended up no worse than before
-    (30, False, False, 20, True, 50, 45),      # miss: exactly 5 below is still "no worse"
-    (30, False, False, 20, True, 50, 44.9),    # blunder: worse than before their slip
-    (12, False, False, 20, True, 50, 70),      # miss
-    (12, False, False, 20, True, 80, 60),      # mistake
-    (7, False, False, 20, True, 50, 70),       # an inaccuracy is never a miss
-    (0, True, False, 20, True, 50, 90),        # the best move is never a miss
-    (2, False, True, 20, True, 40, 90),        # a missed mate after their slip: miss
-    (30, False, False, 1, True, 50, 60),       # forced wins over miss
+    # drop, best, missed_mate, legal, gift, was, after, before
+    # the bands Chess.com publishes: under 2 excellent, under 5 good, under 10 inaccuracy, under 20 mistake
+    (0, True, False, 20, False, 0, 50, 50),          # best
+    (0, False, False, 20, False, 0, 50, 50),         # excellent: not the first choice, but nothing lost
+    (1.9, False, False, 20, False, 0, 50, 51.9),     # excellent
+    (2, False, False, 20, False, 0, 50, 52),         # good
+    (4.9, False, False, 20, False, 0, 50, 54.9),     # good
+    (5, False, False, 20, False, 0, 50, 55),         # inaccuracy
+    (10, False, False, 20, False, 0, 50, 60),        # mistake
+    (15, False, False, 20, False, 0, 50, 65),        # mistake
+    (19.9, False, False, 20, False, 0, 50, 69.9),    # mistake
+    (20, False, False, 20, False, 0, 50, 70),        # blunder
+    (2, False, True, 20, False, 0, 90, 100),         # a missed mate is at least a mistake
+    (40, False, False, 1, False, 0, 10, 50),         # forced: only one legal move, whatever the engine says
+    (0, True, False, 1, False, 0, 50, 50),           # forced
+    # miss, the first way: they slipped, and you ended up no worse than before the slip
+    (30, False, False, 20, True, 50, 60, 90),
+    (30, False, False, 20, True, 50, 45, 75),        # exactly 5 below is still "no worse"
+    (12, False, False, 20, True, 50, 70, 82),
+    (2, False, True, 20, True, 40, 90, 100),         # a missed mate after their slip
+    # miss, the second way: the slip handed you a winning position, and you gave it back (however far)
+    (72, False, False, 30, True, 39, 18, 90),        # 15. Nd6+ in the game the rule was checked against
+    (30, False, False, 20, True, 50, 40, 70),        # 70 is winning
+    # neither: an ordinary mistake or blunder
+    (30, False, False, 20, True, 50, 39.9, 69.9),    # the slip had not made it a winning position
+    (25, False, False, 20, True, 75, 60, 85),        # you were winning before their slip as well
+    (12, False, False, 20, True, 80, 60, 72),
+    (72, False, False, 30, False, 0, 18, 90),        # nobody had slipped
+    (7, False, False, 20, True, 50, 70, 77),         # an inaccuracy is never a miss
+    (0, True, False, 20, True, 50, 90, 90),          # the best move is never a miss
+    (30, False, False, 1, True, 50, 60, 90),         # forced wins over miss
 ]
-EXPECTED = ["best", "", "", "inaccuracy", "mistake", "blunder", "mistake", "forced", "forced", "miss", "miss", "blunder",
-            "miss", "mistake", "inaccuracy", "best", "miss", "forced"]
+EXPECTED = ["best", "excellent", "excellent", "", "", "inaccuracy", "mistake", "mistake", "mistake", "blunder", "mistake",
+            "forced", "forced", "miss", "miss", "miss", "miss", "miss", "miss", "blunder", "blunder", "mistake", "blunder",
+            "inaccuracy", "best", "forced"]
+
+# Which earlier move is "the opponent's slip" that the move about to be judged can still answer: the classes
+# of the moves so far, and the place of the slip in that list (-1: there is none).
+SLIPS = [
+    (["best", "blunder"], 1),                        # their last move
+    (["miss"], 0),
+    (["blunder", "best", "best"], 0),                # the move before that, with sound moves from both sides since
+    (["mistake", "excellent", ""], 0),
+    (["blunder", "best", "forced"], 0),
+    (["blunder", "inaccuracy", "best"], -1),         # you have slipped yourself since: the chance has gone
+    (["blunder", "mistake", "best"], -1),
+    (["blunder", "best", "mistake"], 2),             # their last move comes first
+    (["best", "best", "best"], -1),
+    (["blunder", "best", "best", "best", "best"], -1),      # too long ago
+    (["inaccuracy"], -1),                            # an inaccuracy is not a slip
+    ([], -1),
+]
 
 
 def test_classes_in_the_bot():
-    got = [bot.classify_move(drop, best, mate, legal, gift=gift, was=was, after=after)
-           for drop, best, mate, legal, gift, was, after in CASES]
+    got = [bot.classify_move(drop, best, mate, legal, gift=gift, was=was, after=after, before=before)
+           for drop, best, mate, legal, gift, was, after, before in CASES]
     assert got == EXPECTED
+    assert (bot.BLUNDER, bot.MISTAKE, bot.INACCURACY, bot.EXCELLENT) == (20, 10, 5, 2)      # the published bands
+    for kinds, where in SLIPS:
+        plies = [{"kind": kind, "before": 50} for kind in kinds]
+        slip = bot.slip_before(plies, len(plies))
+        assert next((k for k, p in enumerate(plies) if p is slip), -1) == where, kinds
 
 
 @needs_node
 def test_classes_in_the_page_match_the_bot():
-    job = [{"drop": drop, "best": best, "missedMate": mate, "legal": legal, "gift": gift, "was": was, "after": after}
-           for drop, best, mate, legal, gift, was, after in CASES]
-    out = ask_page({"classify": job})
+    job = [{"drop": drop, "best": best, "missedMate": mate, "legal": legal, "gift": gift, "was": was, "after": after, "before": before}
+           for drop, best, mate, legal, gift, was, after, before in CASES]
+    out = ask_page({"classify": job, "slips": [{"kinds": kinds, "i": len(kinds)} for kinds, _ in SLIPS]})
     assert out["classify"] == EXPECTED
+    assert out["slips"] == [where for _, where in SLIPS]
     assert (out["constants"]["BLUNDER"], out["constants"]["MISTAKE"], out["constants"]["INACCURACY"]) == \
         (bot.BLUNDER, bot.MISTAKE, bot.INACCURACY)
+    assert (out["constants"]["EXCELLENT"], out["constants"]["WINNING"], out["constants"]["RULES"]) == \
+        (bot.EXCELLENT, bot.WINNING, bot.RULES)
     for kind, letter in bot.KIND_CODE.items():
         assert out["constants"]["KIND_CODE"][kind] == letter
-    assert {"miss", "forced"} <= set(out["constants"]["MOVE_CLASS"])
+    assert {"miss", "forced", "excellent"} <= set(out["constants"]["MOVE_CLASS"])
 
 
 def test_a_forced_move_and_a_miss_in_a_whole_game(monkeypatch):
@@ -236,7 +274,8 @@ def test_a_miss_is_counted_and_listed_as_a_moment(monkeypatch):
         for m in report["moments"]:
             if m["kind"] == "miss":
                 found = True
-                assert report["kinds"][m["ply"] - 1] in "bmx"       # the move before it was the opponent's slip
+                # the opponent had just slipped: with their last move, or the one before it
+                assert report["kinds"][m["ply"] - 1] in "bmx" or (m["ply"] >= 3 and report["kinds"][m["ply"] - 3] in "bmx")
     assert found, "none of the test games has a miss; pick other seeds"
 
 
@@ -267,7 +306,7 @@ def test_estimated_rating_in_the_page_matches_the_bot():
 
 # ---------- Report v2: the page and the bot agree ----------
 
-TOP = {"v", "src", "wp", "kinds", "phases", "moments", "ph", "acc", "oppAcc", "blunder", "mistake", "inaccuracy", "miss",
+TOP = {"v", "src", "rules", "wp", "kinds", "phases", "moments", "ph", "acc", "oppAcc", "blunder", "mistake", "inaccuracy", "miss",
        "great", "brilliant", "estRating"}
 MOMENT = {"ply", "kind", "drop", "best", "bestSan", "line", "punish", "ev0", "ev1", "missedMate", "why", "t", "does"}
 EXTRA = {"pv", "rpv", "s0", "s1"}          # what the bot adds so the page can write the explanation
@@ -279,7 +318,8 @@ def test_the_bot_report_is_version_2(monkeypatch):
     assert report["v"] == 2 and report["src"] == "bot"
     n = len(report["kinds"])
     assert n == 33 and len(report["phases"]) == n and len(report["wp"]) == n + 1
-    assert set(report["kinds"]) <= set("bmixfs-") and set(report["phases"]) <= set("ome")
+    assert set(report["kinds"]) <= set("bmixfse-") and set(report["phases"]) <= set("ome")
+    assert report["rules"] == bot.RULES
     assert all(isinstance(w, int) and 0 <= w <= 100 for w in report["wp"])
     assert report["wp"][-1] == 100                     # White, the user, gave mate
     assert set(report["ph"]) == {"o", "m", "e"}

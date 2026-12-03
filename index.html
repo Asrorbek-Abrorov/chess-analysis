@@ -2140,7 +2140,11 @@ var BACKUP_ENGINE_URLS = window.BACKUP_ENGINE_URLS || [
 ];
 var API = "https://api.chess.com/pub";
 var SPEEDS = { fast: 150, normal: 300, deep: 800 };      // engine milliseconds per position
-var BLUNDER = 15, MISTAKE = 10, INACCURACY = 5;           // drop in winning chances, percentage points
+// A move is classed by the winning chances it loses, in percentage points. The bands are the ones Chess.com
+// publishes for its game review: under 2 excellent, under 5 good, then inaccuracy, mistake and blunder.
+var BLUNDER = 20, MISTAKE = 10, INACCURACY = 5, EXCELLENT = 2;
+var WINNING = 70;                                          // chances from which a position counts as winning (see classifyMove)
+var RULES = 2;                                             // goes up when the rules for classing moves change; an analysis remembers its number
 var MONTHS_PER_LOAD = 3;
 var TRAIN_DAYS = [1, 3, 7, 16, 35];                        // a solved position comes back after this many days
 var PUZZLES_PER_SESSION = 12;
@@ -2155,6 +2159,7 @@ var MOVE_CLASS = {
   brilliant:  { word: "Brilliant",  c: "#17A398", tint: "rgba(23,163,152,.55)", t: "!!" },
   great:      { word: "Great move", c: "#3F7CB8", tint: "rgba(63,124,184,.55)", t: "!" },
   best:       { word: "Best move",  c: "#2E9E5B", tint: "rgba(46,158,91,.55)",  t: "★" },
+  excellent:  { word: "Excellent",  c: "#4FA46A", tint: "rgba(79,164,106,.5)",  t: "thumb" },      // nearly as good as the best move
   good:       { word: "Good move",  c: "#7FA650", tint: "rgba(127,166,80,.5)",  t: "✓" },
   book:       { word: "Book move",  c: "#9A7B4F", tint: "rgba(154,123,79,.5)",  t: "book" },
   inaccuracy: { word: "Inaccuracy", c: "#D6B02A", tint: "rgba(214,176,42,.55)", t: "?!" },
@@ -2164,7 +2169,7 @@ var MOVE_CLASS = {
   forced:     { word: "Forced",     c: "#7C8A86", tint: "rgba(124,138,134,.5)", t: "→" },      // the only legal move
   mate:       { word: "Checkmate",  c: "#22312D", tint: "rgba(34,49,45,.45)",   t: "#" }
 };
-var KIND_CODE = { blunder: "b", mistake: "m", inaccuracy: "i", miss: "x", forced: "f", best: "s", great: "g", brilliant: "r" };      // how a class is stored in a saved analysis
+var KIND_CODE = { blunder: "b", mistake: "m", inaccuracy: "i", miss: "x", forced: "f", best: "s", excellent: "e", great: "g", brilliant: "r" };      // how a class is stored in a saved analysis
 var COACH_IMG = window.COACH_IMG || "chess-bot-pfp.png";      // the coach's picture, next to this page
 var ARROW = { good: "#1F9D5C", bad: "#C8402C", other: "#3F7CB8" };
 var PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
@@ -2754,12 +2759,25 @@ function legalExchange(fen, sq) {
   });
   return best;
 }
-// Does a move leave the piece it moved where it can be taken for less than it is worth? fenAfter is the
-// position after the move, with the other side to move. This is the "sacrifice" half of a brilliant move.
+// Does a move leave the piece it moved where taking it costs the mover more than the move itself won?
+// fenAfter is the position after the move, with the other side to move. This is the "sacrifice" half of a
+// brilliant move. A rook that takes a protected knight counts (5 given for 3, and a pawn back at most).
 function offersPiece(fenBefore, fenAfter, to) {
   var p = gridOf(fenAfter)[to]; if (!p || p.t === "k" || pieceWorth(p.t) < 3) return false;
   var was = gridOf(fenBefore)[to];
-  return legalExchange(fenAfter, to) - (was && was.w !== p.w ? pieceWorth(was.t) : 0) >= 2;
+  return legalExchange(fenAfter, to) - (was && was.w !== p.w ? pieceWorth(was.t) : 0) >= 1;
+}
+// The other way to give material up: the move uncovers another piece of the mover's, one that was safe
+// before and can now be taken at a loss of two points or more beyond what the move won.
+function uncoversPiece(fenBefore, fenAfter, to) {
+  var g0 = gridOf(fenBefore), g1 = gridOf(fenAfter), p = g1[to]; if (!p) return false;
+  var was = g0[to], won = was && was.w !== p.w ? pieceWorth(was.t) : 0;
+  for (var sq in g1) {
+    var x = g1[sq];
+    if (sq === to || x.w !== p.w || x.t === "k" || pieceWorth(x.t) < 3 || !g0[sq] || g0[sq].t !== x.t) continue;
+    if (exchange(g0, sq, !p.w) === 0 && legalExchange(fenAfter, sq) - won >= 2) return true;
+  }
+  return false;
 }
 function between(a, b) {                    // the squares strictly between two squares on one line, or null if they don't share a line
   var p = fileRank(a), q = fileRank(b), df = q[0] - p[0], dr = q[1] - p[1];
@@ -3026,7 +3044,8 @@ function explainCore(fenBefore, playedUci, bestPv, replyPv, posBefore, posAfter,
 /* A saved analysis ("report", version 2). The Telegram bot writes the same shape, so each can read the other's.
      v: 2, src: "app" (made here) or "bot"
      wp       your winning chances (0-100) at every position: n+1 numbers for n moves
-     kinds    one letter per move: b blunder, m mistake, i inaccuracy, x miss, f forced, s best, g great, r brilliant, - other
+     kinds    one letter per move: b blunder, m mistake, i inaccuracy, x miss, f forced, s best, e excellent, g great, r brilliant, - other
+     rules    which set of rules classed the moves (RULES); an analysis made under older rules has none or a lower number
      phases   one letter per move: o opening, m middlegame, e endgame
      moments  your blunders, mistakes and misses: {ply, kind, drop, best, bestSan, line, punish, ev0, ev1, missedMate, why, t, does}
      ph       per phase {o, m, e}: your accuracy, moves, blunders and mistakes
@@ -3062,7 +3081,7 @@ async function analyseGame(g, onProgress, shouldStop) {
     return v[0].mate !== null && v[0].mate * s > 0 && !(v[1].mate !== null && v[1].mate * s > 0) && v[0].pv[0] !== uciAt(k);
   };
   var retakes = function (k) { return k > 0 && /x/.test(rp.sans[k - 1]) && rp.moves[k - 1].to === rp.moves[k].to; };
-  var offers = function (k) { return offersPiece(rp.fens[k], rp.fens[k + 1], rp.moves[k].to); };
+  var offers = function (k) { return offersPiece(rp.fens[k], rp.fens[k + 1], rp.moves[k].to) || uncoversPiece(rp.fens[k], rp.fens[k + 1], rp.moves[k].to); };
   await eng.newGame();
   // First pass: every position once. Known opening moves need less thought, and the time saved is spent below.
   var quick = Math.max(60, Math.round(ms / 3)), saved = 0;
@@ -3079,21 +3098,28 @@ async function analyseGame(g, onProgress, shouldStop) {
   // Second pass: a longer look, with the two best moves side by side, at the moves that matter most.
   // Your mistakes come first (so the explanation rests on a deeper line), then your candidates for a
   // great move, then the same for your opponent: their mistakes decide whether your next move was a miss.
-  var deepMs = Math.min(2500, ms * 2), budget = saved + n * ms * 0.15, jobs = [];
+  var deepMs = Math.min(2500, ms * 2), budget = saved + n * ms * 0.15, extra = n * ms * 0.35, jobs = [];
   for (i = 0; i < n; i++) {
     var own = whiteAt(i) === meWhite, d0 = dropAt(i);
     if (d0 >= MISTAKE || mateMissed(i)) jobs.push({ i: i, bad: true, own: own, rank: (own ? 1000 : 400) + d0, cost: deepMs * 2 });
-    else if (pos[i].pv[0] === uciAt(i) && !isBook(rp.sans, i + 1) && !retakes(i) && chances(i, pos[i]) < 95) {
-      var rank = (offers(i) ? 500 : 0) + (i > 0 && dropAt(i - 1) >= MISTAKE ? 200 : 0) + (/[x+]/.test(rp.sans[i]) ? 50 : 0);
-      if (rank) jobs.push({ i: i, bad: false, own: own, rank: own ? rank : rank / 2, cost: deepMs });
+    else if (pos[i].pv[0] === uciAt(i) && !isBook(rp.sans, i + 1) && !retakes(i)) {
+      // Where a side is winning anyway there is usually more than one good move. The exceptions are worth a
+      // look: a move that gives material up, and the answer to a slip, which may be the only one that punishes it.
+      var gives = offers(i), slipped = i > 0 && dropAt(i - 1) >= MISTAKE;
+      var rank = (gives ? 500 : 0) + (slipped ? 200 : 0) + (/[x+]/.test(rp.sans[i]) ? 50 : 0);
+      if (rank && (gives || slipped || chances(i, pos[i]) < 95)) jobs.push({ i: i, bad: false, own: own, rank: own ? rank : rank / 2, cost: deepMs });
     }
   }
   jobs.sort(function (a, b) { return b.rank - a.rank; });
   var chosen = [], badTaken = 0;
   jobs.forEach(function (j) {
-    if (j.cost > budget && !(j.bad && j.own && badTaken < 2)) return;      // your two worst mistakes always get their closer look
-    budget -= j.cost; chosen.push(j); if (j.bad && j.own) badTaken++;
+    if (!j.bad || (j.cost > budget && !(j.own && badTaken < 2))) return;      // your two worst mistakes always get their closer look
+    budget -= j.cost; chosen.push(j); if (j.own) badTaken++;
   });
+  // The candidates have time of their own (and what the mistakes left over). In a game full of mistakes the
+  // mistakes would otherwise use it all, and no move could be called great or brilliant.
+  extra += Math.max(0, budget);
+  jobs.forEach(function (j) { if (j.bad || j.cost > extra) return; extra -= j.cost; chosen.push(j); });
   for (var q = 0; q < chosen.length; q++) {
     stop();
     var job = chosen[q], k = job.i;
@@ -3111,16 +3137,20 @@ async function analyseGame(g, onProgress, shouldStop) {
     var best = p0.pv[0] || "";
     var drop = best === played ? 0 : Math.max(0, before - after);
     var acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669));
-    var missedMate = mateMissed(i), prev = plies[i - 1];
+    var missedMate = mateMissed(i), slip = slipBefore(plies, i);
     var kind = classifyMove({ drop: drop, best: best === played, missedMate: missedMate, legal: new Chess(rp.fens[i]).moves().length,
-      gift: !!prev && (prev.kind === "blunder" || prev.kind === "mistake" || prev.kind === "miss"), was: prev ? 100 - prev.before : 0, after: after });
-    // Great: the only move that keeps the position. Brilliant: a sacrifice that works. Both need the closer look above.
+      gift: !!slip, was: slip ? 100 - slip.before : 0, before: before, after: after });
+    // Brilliant: a sacrifice that works. Great: the only move that keeps the position. Both need the closer look above.
     if (kind === "best" && p0.alts && !isBook(rp.sans, i + 1) && !retakes(i)) {
-      var second = p0.alts[1], bp = uciToMove(p0.pv[1] || "");
+      var second = p0.alts[1], other = second ? chances(i, second) : before;      // how the mover stands with the next best move
       try {
-        if (offers(i) && after >= 45 && before < 92 && (tradeAlong(rp.fens[i], p0.pv, white, 3).balance <= -2 || (p0.pv[1] && bp.to !== rp.moves[i].to))) kind = "brilliant";
-        else if (second && before >= 30 && before - chances(i, second) >= MISTAKE + 2 && chances(i, second) < 75 && new Chess(rp.fens[i]).moves().length >= 3 &&
-          !(/x/.test(rp.sans[i]) && exchange(gridOf(rp.fens[i]), rp.moves[i].to, white) > 0)) kind = "great";      // simply taking a loose piece is not a great move
+        // Brilliant, as Chess.com describes it: material given up, by a move that is best, that does not leave
+        // a bad position, and without which the game was not won anyway.
+        if (offers(i) && after >= 45 && other < 92) kind = "brilliant";
+        // Great: every other move is a mistake or worse. Simply taking a loose piece is not a great move,
+        // unless leaving it would have meant standing worse.
+        else if (second && before >= 30 && before - other >= MISTAKE + 2 && other < 75 && new Chess(rp.fens[i]).moves().length >= 3 &&
+          !(/x/.test(rp.sans[i]) && exchange(gridOf(rp.fens[i]), rp.moves[i].to, white) > 0 && other >= 40)) kind = "great";
       } catch (e) {}
     }
     plies.push({ white: white, phase: phase, acc: acc, drop: drop, kind: kind, before: before });
@@ -3142,7 +3172,7 @@ async function analyseGame(g, onProgress, shouldStop) {
     ph[k] = { acc: avg(part), n: part.length, blunder: count(part, "blunder"), mistake: count(part, "mistake") };
   });
   return {
-    v: 2, src: "app",
+    v: 2, src: "app", rules: RULES,
     wp: pos.map(function (p, k) { p = deep[k] || p; return Math.round(meWhite ? winPct(p) : 100 - winPct(p)); }),     // your winning chances per position
     kinds: plies.map(function (p) { return KIND_CODE[p.kind] || "-"; }).join(""),
     phases: plies.map(function (p) { return p.phase; }).join(""),
@@ -3155,16 +3185,29 @@ async function analyseGame(g, onProgress, shouldStop) {
 /* The class of one move. bot.py has the same rule (classify_move), so both give a game the same classes.
      drop: winning chances lost by the move, in points.   best: it was the engine's first choice.
      legal: how many legal moves there were.
-     gift: the opponent's previous move was a mistake or a blunder.
-     was: the mover's chances before that previous move.   after: the mover's chances after this move.
+     gift: the opponent has just slipped (see slipBefore).   was: the mover's chances before that slip.
+     before: the mover's chances before this move.   after: the mover's chances after it.
    Forced: there was nothing else to play.
-   Miss: the opponent slipped, and this move let the chance go without making things worse than they
-   were before the slip. A move that does make them worse is a mistake or a blunder as usual. */
+   Miss: the opponent slipped and this move let the chance go. Either it left things no worse than they
+   were before the slip, or the slip had handed the mover a winning position that this move gave back
+   (Chess.com: a missed opportunity to gain a winning position, often with an equal or worse outcome).
+   A bad move that does neither is a mistake or a blunder as usual. */
 function classifyMove(m) {
   if (m.legal === 1) return "forced";
-  var kind = m.drop >= BLUNDER ? "blunder" : (m.drop >= MISTAKE || m.missedMate) ? "mistake" : m.drop >= INACCURACY ? "inaccuracy" : m.best ? "best" : "";
-  if ((kind === "blunder" || kind === "mistake") && m.gift && m.after >= m.was - INACCURACY) return "miss";
+  var kind = m.drop >= BLUNDER ? "blunder" : (m.drop >= MISTAKE || m.missedMate) ? "mistake" : m.drop >= INACCURACY ? "inaccuracy"
+    : m.best ? "best" : m.drop < EXCELLENT ? "excellent" : "";
+  if ((kind === "blunder" || kind === "mistake") && m.gift &&
+      (m.after >= m.was - INACCURACY || (m.was < WINNING && m.before >= WINNING))) return "miss";
   return kind;
+}
+// The opponent's slip that move i can still answer: their last move, or the one before it when both sides
+// have played sound moves since (the chance is still on the board). plies: the moves judged so far, each
+// with kind and before. Returns that move, or null. Same rule as slip_before in bot.py.
+function slipBefore(plies, i) {
+  var bad = function (p) { return !!p && (p.kind === "blunder" || p.kind === "mistake" || p.kind === "miss"); };
+  if (bad(plies[i - 1])) return plies[i - 1];
+  if (bad(plies[i - 3]) && !bad(plies[i - 2]) && plies[i - 2].kind !== "inaccuracy") return plies[i - 3];
+  return null;
 }
 // Accuracy -> the rating that usually plays that accurately. Between two points the line is straight.
 var RATING_CURVE = [[0, 100], [30, 250], [50, 450], [60, 700], [70, 1000], [75, 1200], [80, 1450], [85, 1750], [90, 2100], [95, 2500], [98, 2800], [100, 3000]];
@@ -3207,7 +3250,7 @@ function hydrateReport(g, rep, rp) {
 }
 function gradeMove(before, after, wasBest) {    // class of a move from your winning chances before and after it
   var drop = wasBest ? 0 : Math.max(0, before - after);
-  return drop >= BLUNDER ? "blunder" : drop >= MISTAKE ? "mistake" : drop >= INACCURACY ? "inaccuracy" : wasBest ? "best" : "good";
+  return drop >= BLUNDER ? "blunder" : drop >= MISTAKE ? "mistake" : drop >= INACCURACY ? "inaccuracy" : wasBest ? "best" : drop < EXCELLENT ? "excellent" : "good";
 }
 function summaryOf(rep) {
   return { acc: rep.acc, o: rep.ph.o.acc, m: rep.ph.m.acc, e: rep.ph.e.acc, b: rep.blunder, mi: rep.mistake,
@@ -3479,11 +3522,12 @@ function topHtml(o, flip, fresh, info) {
   if (o.badge && MOVE_CLASS[o.badge.kind]) {      // the emblem in the corner of the square a move landed on
     // centred on the square's top right corner, pulled in just enough to stay on the board at the edges
     var mc = MOVE_CLASS[o.badge.kind], q = sqXY(o.badge.sq, flip), bx = Math.min(q[0] + 96, 777), by = Math.max(q[1] + 4, 23);
-    if (fresh.badge && o.badge.kind !== "book" && o.badge.kind !== "good")       // the square lights up once
+    if (fresh.badge && o.badge.kind !== "book" && o.badge.kind !== "good" && o.badge.kind !== "excellent")       // the square lights up once
       s += '<rect class="glow new" pointer-events="none" x="' + (q[0] + 4) + '" y="' + (q[1] + 4) + '" width="92" height="92" rx="5" fill="none" stroke="' + mc.c + '" stroke-width="8"/>';
     s += label; label = "";                         // under the emblem, so the pill seems to come out of it
     s += '<g class="badge-in' + (fresh.badge ? " new" : "") + '" pointer-events="none"><circle cx="' + bx + '" cy="' + by + '" r="20" fill="' + mc.c + '" stroke="#FBF7EE" stroke-width="3"/>';
     if (mc.t === "book") s += '<path d="M' + (bx - 11) + ' ' + (by - 7) + 'h9a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2h-9zM' + (bx + 11) + ' ' + (by - 7) + 'h-9a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h9z" fill="#FBF7EE"/>';
+    else if (mc.t === "thumb") s += '<path transform="translate(' + (bx - 12) + ' ' + (by - 13) + ')" d="M2 10.5h3.6V21H2zM7.6 20.2V10.6l4.6-7.3c1.5.2 2.4 1.5 2.1 3L13.6 9.6h5.9c1.4 0 2.4 1.3 2.1 2.6l-1.6 6.6c-.3 1.2-1.3 2-2.5 2H9.4c-.7 0-1.3-.2-1.8-.6z" fill="#FBF7EE"/>';
     else s += '<text x="' + bx + '" y="' + (by + (mc.t === "★" ? 9 : 8)) + '" text-anchor="middle" font-family="Georgia,serif" font-weight="700" font-size="' + (mc.t.length > 1 ? 21 : 25) + '" fill="#FBF7EE">' + mc.t + '</text>';
     s += '</g>';
   }
@@ -5042,12 +5086,12 @@ function bookInfo(sans) {
   return { n: n, eco: name.slice(0, 3), name: name.slice(4) };
 }
 function isBook(sans, n) { return n >= 1 && n <= bookInfo(sans).n; }      // are the first n moves a known opening line?
-// The class of move i in an analysed game: mate, a bad class, book, best or good.
+// The class of move i in an analysed game: mate, a bad class, book, brilliant, great, best, excellent, forced or good.
 function moveClass(sans, rep, i) {
   if (/#/.test(sans[i])) return "mate";
   var bad = kindOf(rep, i); if (bad) return bad;
   if (isBook(sans, i + 1)) return "book";
-  return { s: "best", g: "great", r: "brilliant", f: "forced" }[rep.kinds[i]] || "good";
+  return { s: "best", e: "excellent", g: "great", r: "brilliant", f: "forced" }[rep.kinds[i]] || "good";
 }
 // The kinds of mistake a move can be, grouped the way a coach would talk about them.
 var MISTAKE_GROUPS = {
@@ -5292,6 +5336,7 @@ function renderGame() {
           '<div class="small">' + esc(open || !names ? m.why || "" : "") + '</div>' +
           '<div class="small muted">' + (open ? 'Better: ' + esc(m.line || m.bestSan) : 'Open it to find the better move') + (c ? ' (you had ' + clockText(c.before) + ' on the clock)' : '') + '</div></button></li>';
       }).join("") + '</ul>' : '<p class="muted">No blunders or mistakes from you in this game.</p>';
+      if ((rep.rules || 1) < RULES) html += '<p class="small muted">This game was analysed before the rules for classing moves changed. Analyse it again to see it by the new rules.</p>';
       html += '<button class="btn quiet wide" id="again">Analyse this game again</button>';
       G.cache.rest = html; G.cache.restKey = restKey;
     }
@@ -5505,11 +5550,12 @@ function coachLine(G, i) {
   if (cls === "brilliant") return B + " is brilliant" + from + ": a sacrifice that works." + It;
   if (cls === "great") return B + " is a great move" + from + ": nothing else was nearly as good." + It;
   if (cls === "best") return B + (mine ? pick(seed, [" is the best move here.", " is exactly right.", " is the engine’s first choice."]) : " is the best move for " + opp + " here.") + It;
+  if (cls === "excellent") return B + (mine ? pick(seed, [" is an excellent move.", " is very nearly the best move.", " is a very good move."]) : " is an excellent move from " + opp + ".") + It;
   if (cls === "good") return B + (mine ? pick(seed, [" is a good move.", " is a sound move.", " is fine."]) : " is a good move from " + opp + ".") + It;
   if (cls === "inaccuracy") return B + " is slightly inaccurate" + from + "." + It + oddsMove(rep, i, !mine);
   var word = cls === "miss" ? "missed chance" : cls;
   if (mine) return B + " is a " + word + ".";
-  if (cls === "miss") return B + " is a missed chance for " + opp + ": you had just slipped, and this lets you off." + It;
+  if (cls === "miss") return B + " is a missed chance for " + opp + ": you had slipped, and this lets you off." + It + oddsMove(rep, i, true);
   var next = i + 1 < n ? moveClass(G.sans, rep, i + 1) : "";
   return B + " is a " + word + " by " + opp + "." + It + oddsMove(rep, i, true) +
     (/^(best|great|brilliant|mate)$/.test(next) ? " You answered with the right move, <b>" + esc(G.sans[i + 1]) + "</b>."
@@ -5538,6 +5584,7 @@ function analysisSays(A, hist, grade) {
   if (!grade) return says ? B + " " + esc(says) + "." : B + ".";
   if (grade === "book") return B + " is opening theory." + It;
   if (grade === "best") return B + " is the best move here." + It;
+  if (grade === "excellent") return B + " is an excellent move." + It + (said ? " " + said : "");
   if (grade === "good") return B + " is a good move." + It + (said ? " " + said : "");
   return B + " is " + (grade === "inaccuracy" ? "slightly inaccurate" : "a " + grade) + "." + (said ? " " + said : It);
 }
@@ -6473,7 +6520,8 @@ function analysisGrade() {
       var ex = explain(p.fen, p.uci, p.prev.pv, A.ev.pv, p.prev, A.ev, p.white, mateIn, bestSan), named = bestSan && ex.why.indexOf(bestSan) >= 0;
       var does = bestSan && !named ? bestDoes(p.fen, p.uci, p.prev.pv, A.ev.pv, p.prev, A.ev, p.white) : "";
       text = esc(ex.why) + (bestSan && !named ? " Better was <b>" + esc(bestSan) + "</b>" + (does ? ", which " + esc(does) : "") + "." : "");
-    } else if (grade === "good" && bestSan) text = "The engine’s first choice was <b>" + esc(bestSan) + "</b>, but there is little in it.";
+    } else if (grade === "excellent" && bestSan) text = "The engine’s first choice was <b>" + esc(bestSan) + "</b>, and there is next to nothing between them.";
+    else if (grade === "good" && bestSan) text = "The engine’s first choice was <b>" + esc(bestSan) + "</b>, but there is little in it.";
   } catch (e) {}
   A.said[n] = text;
 }

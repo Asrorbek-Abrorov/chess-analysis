@@ -368,3 +368,58 @@ def test_inside_telegram_save_picture_opens_the_browser():
     assert "if (viaBrowser) { try { tg.openLink(cardLink(G, whole)); return; } catch (e) {} }" in src
     start = src[src.index("/* ---------- start ---------- */"):]
     assert "var cardPage = cardFromLink(location.hash);" in start and "if (cardPage) renderCardPage(cardPage);" in start
+
+
+# ---------- classing moves the way Chess.com does ----------
+
+# After 15. Nd6+ in a game of the user's: Chess.com calls 15... Rxd6 brilliant, a rook given for a knight.
+NDSIX = "2kr3r/pp4pp/2nNpp1n/2qpP1N1/8/1Q6/PPP2PPP/R4RK1 b - - 0 15"
+
+
+def test_what_counts_as_giving_material_up():
+    out = ask_page({"sacs": [
+        {"fen": NDSIX, "san": "Rxd6"},            # rook takes a protected knight: 5 for 3 and a pawn back
+        {"fen": NDSIX, "san": "Qxd6"},            # the queen does the same: 9 for 3
+        {"fen": NDSIX, "san": "Kb8"},             # nothing is given
+        {"fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "san": "Nxe5"},   # a knight for a pawn (a bad one, but material is given)
+        {"fen": "r1bqkb1r/pppp1ppp/2n2n2/4p3/2B1P3/5N2/PPPP1PPP/RNBQK2R w KQkq - 4 4", "san": "Bxf7+"},  # bishop for a pawn
+        {"fen": "rnbqkbnr/ppp2ppp/8/3pp3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3", "san": "exd5"},      # a pawn is never a sacrifice
+        {"fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "san": "Bc4"},    # a bishop to a safe square
+        {"fen": "4r1k1/5ppp/8/8/8/4N3/4Q1PP/6K1 w - - 0 1", "san": "Nf5"},      # the knight steps aside and the queen can be taken by a rook
+    ]})["sacs"]
+    assert out[0] == {"offers": True, "uncovers": False}
+    assert out[1] == {"offers": True, "uncovers": False}
+    assert out[2] == {"offers": False, "uncovers": False}
+    assert out[3] == {"offers": True, "uncovers": False}
+    assert out[4] == {"offers": True, "uncovers": False}
+    assert out[5] == {"offers": False, "uncovers": False}
+    assert out[6] == {"offers": False, "uncovers": False}
+    assert out[7] == {"offers": False, "uncovers": True}
+
+
+def test_an_excellent_move_has_a_class_of_its_own():
+    out = ask_page({"grades": [[50, 50, True], [50, 49, False], [50, 48, False], [50, 45.1, False], [50, 45, False], [50, 40, False], [50, 30.1, False], [50, 30, False]],
+                    "classOf": [{"sans": ["a4", "h5", "Ra3"], "kinds": "se-", "i": 1}, {"sans": ["a4", "h5", "Ra3"], "kinds": "se-", "i": 2},
+                                {"sans": ["e4", "e5"], "kinds": "ee", "i": 1}]})
+    assert out["grades"] == ["best", "excellent", "good", "good", "inaccuracy", "mistake", "mistake", "blunder"]
+    assert out["classOf"] == ["excellent", "good", "book"]       # an analysis from before the change has no "e": those moves stay "good"
+    src = page()
+    assert 'excellent:  { word: "Excellent"' in src and 'mc.t === "thumb"' in src        # its own emblem on the board
+    assert 'if (cls === "excellent") return B + (mine ? pick(seed, [" is an excellent move."' in src
+
+
+def test_a_brilliant_and_a_great_move_as_chess_com_describes_them():
+    src = page()
+    # brilliant: best move, gives material up, not a bad position after it, and not won anyway without it
+    assert 'if (offers(i) && after >= 45 && other < 92) kind = "brilliant";' in src
+    assert "var second = p0.alts[1], other = second ? chances(i, second) : before;" in src
+    # great: every other move is a mistake or worse; taking a loose piece counts only if leaving it meant standing worse
+    assert "before - other >= MISTAKE + 2 && other < 75" in src and "exchange(gridOf(rp.fens[i]), rp.moves[i].to, white) > 0 && other >= 40)" in src
+    # these need a second look by the engine, which has time of its own even in a game full of mistakes
+    assert "extra = n * ms * 0.35" in src and "extra += Math.max(0, budget);" in src
+
+
+def test_an_analysis_remembers_which_rules_classed_it():
+    src = page()
+    assert 'v: 2, src: "app", rules: RULES,' in src
+    assert "if ((rep.rules || 1) < RULES) html += '<p class=\"small muted\">This game was analysed before the rules for classing moves changed." in src
