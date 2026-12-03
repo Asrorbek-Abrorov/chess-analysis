@@ -168,7 +168,7 @@ svg.board.live:active{cursor:grabbing}
 .log b{font-family:var(--notation);font-size:16px}
 .cap-head{display:flex;justify-content:space-between;align-items:center;gap:10px;height:46px;overflow:hidden;white-space:nowrap}
 .cap-head .mv{font:600 20px/1.2 var(--notation);min-width:0;overflow:hidden;text-overflow:ellipsis}
-.cap-body{min-height:136px;padding:2px 0 8px}
+.cap-body{padding:2px 0 8px}
 .cap-body .why{font-size:14px;margin-top:4px}
 .cap-body .why b{font-family:var(--notation);font-size:16px;font-weight:600}
 .caption .mv .tag{font:600 13px var(--ui);margin-left:8px;padding:2px 8px;border-radius:99px;color:#fff;vertical-align:3px}
@@ -234,6 +234,32 @@ svg.board.live:active{cursor:grabbing}
 .coach .say{background:var(--card);border:1px solid var(--line);border-radius:4px 14px 14px 14px;padding:9px 12px;font-size:14.5px;min-width:0;flex:1}
 .coach .say b{font-family:var(--notation);font-size:16px;font-weight:600}
 .coach .say p{margin:0 0 6px} .coach .say p:last-child{margin:0}
+.coach .say .odds{float:right;margin:1px 0 4px 10px;padding:1px 8px;border-radius:99px;border:1px solid var(--line);background:var(--bg);color:var(--muted);font:600 12.5px/1.5 var(--ui)}
+.feedback .coach{margin:8px 0 6px}
+/* The coach on the move in front of you: above the board on a phone, on top of the panel on a computer.
+   The bubble keeps one height (longer words scroll inside it), so the board and the buttons never move
+   from one move to the next. */
+.gsay .coach{margin:0 0 8px}
+.gsay .say{height:102px;overflow-y:auto;overscroll-behavior:contain}
+@media (max-width:899px){
+  .view.split{display:flex;flex-direction:column}
+  .view.split>.g-head{order:-2;margin-bottom:8px} .view.split>.gsay{order:-1}
+  .view.split>.cap-head,.view.split>.graph,.view.split>#gphases{display:none}      /* a phone has no room for the graph: the board comes first */
+  .view.split>.nav{margin-top:10px}
+}
+/* the summary of a game, shown when it is opened */
+.intro{position:relative;text-align:center;padding:22px 16px 16px}
+.intro .x{position:absolute;top:8px;right:8px;width:38px;height:38px;border-radius:50%;color:var(--muted);font-size:17px}
+.intro-title{font:700 29px/1.15 var(--notation)} .intro-title.good{color:var(--good)} .intro-title.bad{color:var(--bad)}
+.intro-how{margin-top:5px}
+.intro .coach{text-align:left;margin:14px 0 12px}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 10px}
+.tile{background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:9px 4px 7px;display:flex;flex-direction:column;align-items:center;gap:3px}
+.tile .ic{min-width:24px;height:24px;padding:0 5px;border-radius:12px;font:700 13px/24px Georgia,serif;color:#fff}
+.tile b{font:600 21px/1.1 var(--notation)} .tile small{font-size:12px;color:var(--muted)}
+.tile.zero{opacity:.45}
+.intro .btn.wide{max-width:none;margin-top:8px}
+.intro .progress{margin:4px 0 12px}
 .with-face{display:flex;align-items:center;gap:9px}
 .with-face img{width:30px;height:30px;border-radius:50%;box-shadow:0 0 0 1px var(--line);background:#1B352F}
 .ask{display:flex;flex-wrap:wrap;gap:6px;margin:2px 0 8px}
@@ -319,10 +345,11 @@ svg.board .pc.mated use{transform-box:fill-box;transform-origin:50% 92%;transfor
   .graph svg{height:116px}
   .cap-head{height:52px;margin-top:-8px}
   .cap-head .mv,.feedback .verdict{font-size:25px}
-  .cap-body{min-height:124px}
   .cap-body .why,.why-text{font-size:16px}
   .notes li{font-size:16px}
   .coach .say{font-size:16px}
+  .gsay .say{height:134px}
+  .gsay .coach{margin:2px 0 12px}
   .feedback{padding-top:0}
   .moves{font-size:18px}
   .nav button{height:52px}
@@ -2205,7 +2232,7 @@ var state = {
   speed: store.get("speed", "normal"),
   progress: store.get("train", {}),       // puzzle id -> [box, due time in seconds]
   tab: "games", filter: null, openColor: "white",
-  game: null, train: null, scout: null, synced: 0
+  game: null, train: null, scout: null, guest: null, synced: 0
 };
 if (store.get("v", 1) < DATA_VERSION) {   // older data has no clock times: fetch the months again
   state.archives.done = []; store.set("archives", state.archives); store.set("v", DATA_VERSION);
@@ -2220,7 +2247,10 @@ if (store.get("v", 1) < DATA_VERSION) {   // older data has no clock times: fetc
   if (clean.length !== state.games.length) { state.games = clean; store.set("games", clean); }
 })();
 function saveGames() { return store.set("games", state.games); }
-function gameById(id) { for (var i = 0; i < state.games.length; i++) if (state.games[i].id === id) return state.games[i]; return null; }
+function gameById(id) {                    // one of your games, or the game of another player that is open from Scout
+  for (var i = 0; i < state.games.length; i++) if (state.games[i].id === id) return state.games[i];
+  return state.guest && state.guest.id === id ? state.guest : null;
+}
 
 /* ---------- helpers ---------- */
 function $(sel, root) { return (root || document).querySelector(sel); }
@@ -4277,7 +4307,7 @@ function cardSvg(G, whole) {
   var C = dark ? { bg: "#13201D", card: "#1B2C28", ink: "#E4ECE5", muted: "#8FA39B", line: "#2B403A", accent: "#4FB392" }
     : { bg: "#EEF1EA", card: "#F9FAF6", ink: "#1D3B34", muted: "#5F756D", line: "#D2DAD0", accent: "#1F6B55" };
   var short = function (t, k) { t = String(t); return t.length > k ? t.slice(0, k - 1) + "…" : t; };
-  var me = short(state.user || "You", 18), opp = short(g.opp, 18), fen = G.fens[ply], info = boardInfo(fen), marks = { tints: {} };
+  var me = short(g.guest || state.user || "You", 18), opp = short(g.opp, 18), fen = G.fens[ply], info = boardInfo(fen), marks = { tints: {} };
   var cls = i >= 0 ? moveClass(G.sans, rep, i) : "";
   if (i >= 0) {
     marks.tints[G.moves[i].from] = marks.tints[G.moves[i].to] = cls ? MOVE_CLASS[cls].tint : TINT.last;
@@ -4331,6 +4361,71 @@ function cardPng(svg) {
     img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   });
 }
+/* A card as a link. Telegram's own window can't download a picture and, on Android, can't share one either.
+   So inside Telegram "Save picture" opens this page in the phone's browser, with everything the card
+   needs written in the address after the "#". That part of an address stays on the device: it is not sent
+   to any server. The page then shows only the card, with buttons that do work there. */
+function cardLink(G, whole) {
+  var g = G.meta, rep = G.report, est = rep.estRating || {};
+  var d = { v: 1, m: G.moves.map(function (m) { return m.from + m.to + (m.promotion ? m.promotion.toUpperCase() : ""); }).join(""),
+    c: g.color === "white" ? "w" : "b", me: g.guest || state.user || "You", opp: g.opp, o: g.opening || "", e: g.local ? 0 : g.end || 0, r: g.result,
+    p: G.ply, w: whole ? 1 : 0, k: rep.kinds,
+    wp: rep.wp.map(function (x) { x = Math.max(0, Math.min(100, Math.round(x))); return (x < 36 ? "0" : "") + x.toString(36); }).join(""),
+    a: Math.round(rep.acc), oa: Math.round(rep.oppAcc), er: est.me || 0, n: [rep.blunder || 0, rep.mistake || 0, rep.miss || 0],
+    b: state.board, d: document.documentElement.dataset.theme === "dark" ? 1 : 0, f: state.fun ? 1 : 0 };
+  return String(location.href).split("#")[0].split("?")[0] + "#card=" + encodeURIComponent(JSON.stringify(d));
+}
+// The game and the card such a link asks for, or null. The link can come from anywhere, so nothing in it is
+// trusted: the moves must be legal, the numbers are clamped, and the names are plain text of limited length.
+function cardFromLink(hash) {
+  hash = String(hash || "");
+  var at = hash.indexOf("card=");
+  if (at < 0) return null;
+  try {
+    var d = JSON.parse(decodeURIComponent(hash.slice(at + 5))), c = new Chess(), list = String(d.m || ""), sans = [], fens = [c.fen()], moves = [], k = 0;
+    if (d.v !== 1 || list.length > 4000) return null;
+    while (k < list.length) {
+      var mv = { from: list.slice(k, k + 2), to: list.slice(k + 2, k + 4) }; k += 4;
+      if (/[QRBN]/.test(list.charAt(k))) { mv.promotion = list.charAt(k).toLowerCase(); k++; }
+      var made = c.move(mv); if (!made) return null;
+      sans.push(made.san); fens.push(c.fen()); moves.push({ from: made.from, to: made.to, promotion: made.promotion });
+    }
+    var n = sans.length, kinds = String(d.k || ""), codes = String(d.wp || ""), wp = [], count = d.n || [];
+    for (k = 0; k + 1 < codes.length; k += 2) wp.push(Math.max(0, Math.min(100, parseInt(codes.slice(k, k + 2), 36) || 0)));
+    if (!n || wp.length !== n + 1 || kinds.length !== n || !/^[a-z-]*$/.test(kinds)) return null;
+    var num = function (x, lo, hi) { return Math.max(lo, Math.min(hi, Math.round(+x) || 0)); };
+    var text = function (s) { return String(s == null ? "" : s).slice(0, 60); };
+    return { whole: !!d.w, look: { board: BOARDS[d.b] ? d.b : "maple", dark: !!d.d, fun: !!d.f },
+      G: { meta: { id: "card", color: d.c === "b" ? "black" : "white", guest: text(d.me) || "You", opp: text(d.opp), opening: text(d.o), end: num(d.e, 0, 4e9), local: d.e ? 0 : 1,
+          result: /^(win|loss|draw)$/.test(d.r) ? d.r : "" },
+        report: { kinds: kinds, wp: wp, acc: num(d.a, 0, 100), oppAcc: num(d.oa, 0, 100), estRating: { me: num(d.er, 0, 3500) || null },
+          blunder: num(count[0], 0, 999), mistake: num(count[1], 0, 999), miss: num(count[2], 0, 999), moments: [] },
+        sans: sans, fens: fens, moves: moves, ply: num(d.p, 0, n) } };
+  } catch (e) { return null; }
+}
+// The page such a link opens: the picture and the buttons to keep it. Nothing is loaded or stored.
+async function renderCardPage(card) {
+  var G = card.G, name = "chess-" + (card.whole ? "game" : "move") + ".png";
+  state.board = card.look.board; state.fun = card.look.fun;       // for this page only: nothing is saved
+  document.documentElement.dataset.theme = card.look.dark ? "dark" : "light";
+  tabs.hidden = true; document.body.classList.add("full");
+  view.className = "view";
+  view.innerHTML = '<h1>Your picture</h1><div style="max-width:420px"><div class="card-pic" id="cardpic">' + THINKING + '</div>' +
+    '<div class="btn-row"><button class="btn" id="cardsave" hidden>Save picture</button><button class="btn quiet" id="cardshare" hidden>Share</button></div>' +
+    '<p class="small muted" id="cardnote" style="margin:10px 0 0">You can also press and hold the picture to save it.</p>' +
+    '<p style="margin-top:18px"><button class="link" id="cardapp">Open Chess analysis</button></p></div>';
+  $("#cardapp").onclick = function () { try { history.replaceState(null, "", String(location.href).split("#")[0]); } catch (e) {} location.reload(); };
+  var svg = cardSvg(G, card.whole), blob = null, file = null, canShare = false;
+  try { blob = await cardPng(svg); } catch (e) {}
+  if (!$("#cardpic")) return;
+  var url = blob ? URL.createObjectURL(blob) : "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  $("#cardpic").innerHTML = '<img alt="A card with the position and the result of the analysis" src="' + url + '">';
+  if (!blob) return;
+  $("#cardsave").hidden = false;
+  $("#cardsave").onclick = function () { var a = document.createElement("a"); a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); };
+  try { if (window.File) file = new File([blob], name, { type: "image/png" }); canShare = !!(file && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) {}
+  if (canShare) { $("#cardshare").hidden = false; $("#cardshare").onclick = function () { navigator.share({ files: [file], title: "Chess analysis" }).catch(function () {}); }; }
+}
 var shareOpen = null;
 function closeShare() {
   var sheet = document.getElementById("sheet");
@@ -4366,14 +4461,97 @@ async function openShare(whole) {
     $("#cardshare").hidden = false;
     $("#cardshare").onclick = function () { navigator.share({ files: [file], title: "Chess analysis" }).catch(function () {}); };
   }
-  if (blob) {
+  // Inside Telegram (the phone and desktop apps) a download does nothing, so the picture is opened in the browser instead.
+  var viaBrowser = false;
+  try { viaBrowser = !!(tg && tg.initData && tg.openLink && !/^web/.test(tg.platform || "")); } catch (e) {}
+  if (blob || viaBrowser) {
     $("#cardsave").hidden = false;
-    $("#cardsave").onclick = function () { var a = document.createElement("a"); a.href = S.url; a.download = name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a); };
+    $("#cardsave").onclick = function () {
+      if (viaBrowser) { try { tg.openLink(cardLink(G, whole)); return; } catch (e) {} }
+      if (!blob) return;
+      var a = document.createElement("a"); a.href = S.url; a.download = name; document.body.appendChild(a); a.click(); a.parentNode.removeChild(a);
+    };
   }
-  $("#cardnote").textContent = canShare ? "Share sends the picture to any app, a Telegram chat included."
+  $("#cardnote").textContent = viaBrowser ? (canShare ? "Share sends the picture to any app. " : "") + "Save picture opens it in your browser, where it can be saved: Telegram’s own window can’t save pictures."
+    : canShare ? "Share sends the picture to any app, a Telegram chat included."
     : "Press and hold the picture to save it or send it on" + (blob ? ", or use Save picture." : ".");
 }
-document.addEventListener("keydown", function (e) { if (e.key === "Escape" && shareOpen) closeShare(); });
+document.addEventListener("keydown", function (e) {
+  if (e.key !== "Escape") return;
+  if (shareOpen) closeShare(); else if (state.game && state.game.intro) closeIntro();
+});
+
+/* ---------- the summary of a game ----------
+   Opening a game from a list first shows how it went: the result, a word from the coach, and how many of
+   your moves fell in each class. From there you go into the review. */
+var INTRO_TILES = ["brilliant", "great", "best", "inaccuracy", "mistake", "blunder"];
+var END_HOW = { checkmated: "By checkmate", timeout: "On time", resigned: "By resignation", abandoned: "Game abandoned", agreed: "By agreement",
+  repetition: "By repetition", stalemate: "Stalemate", insufficient: "Not enough material to win", "50move": "The 50-move rule", timevsinsufficient: "Time ran out, with too little material to win" };
+function moveCounts(G) {                    // how many of your moves fell in each class (a checkmating move counts as a best move)
+  var out = {};
+  for (var k = G.meta.color === "white" ? 0 : 1; k < G.sans.length; k += 2) {
+    var c = moveClass(G.sans, G.report, k); if (c === "mate") c = "best";
+    out[c] = (out[c] || 0) + 1;
+  }
+  return out;
+}
+function gameResult(G) {                    // {title, how, tone}: plain text, for the top of the summary
+  var g = G.meta, who = g.guest || "You", mate = /#/.test(G.sans[G.sans.length - 1] || "");
+  return { title: g.result === "win" ? who + " won" : g.result === "loss" ? who + " lost" : "Draw",
+    how: g.result === "win" ? (mate ? "By checkmate" : "") : END_HOW[g.code] || (mate ? "By checkmate" : ""),
+    tone: g.result === "win" ? "good" : g.result === "loss" ? "bad" : "" };
+}
+// One sentence from the coach on how the game went, read from your chances move by move.
+function gameStory(G) {
+  var g = G.meta, rep = G.report, wp = rep.wp || [], lo = { w: 101, k: 0 }, hi = { w: -1, k: 0 }, text;
+  wp.forEach(function (w, k) { if (k < 1) return; if (w < lo.w) lo = { w: w, k: k }; if (w > hi.w) hi = { w: w, k: k }; });
+  var at = function (k) { return "move " + Math.ceil(k / 2); };
+  if (g.result === "win") text = lo.w >= 40 ? "That game was yours from the opening." : lo.w <= 20 ? "You were in real trouble around " + at(lo.k) + " and turned it around." : "A real fight, and you came out on top.";
+  else if (g.result === "loss") text = hi.w >= 80 ? "You were winning around " + at(hi.k) + ", and it slipped away." : hi.w <= 60 ? "A hard game: you were under pressure most of the way." : "A close game that got away from you.";
+  else text = hi.w >= 80 ? "You had winning chances around " + at(hi.k) + "." : lo.w <= 20 ? "You saved a difficult position." : "An even game from start to finish.";
+  if (rep.brilliant) text += " You found a brilliant move on the way.";
+  else if (!rep.blunder && !rep.mistake && wp.length > 20) text += " No blunders and no mistakes from you.";
+  return text + (rep.moments && rep.moments.length ? " Let’s look at the key moments." : " Let’s go through it.");
+}
+function introHtml(G) {
+  var g = G.meta, rep = G.report, res = gameResult(G), sub = [res.how, (g.color === "white" ? "White" : "Black") + " vs " + g.opp].filter(Boolean).join(" · ");
+  var html = '<button class="x" id="introx" aria-label="Close">✕</button><div class="intro-title ' + res.tone + '">' + esc(res.title) + '</div><div class="small muted intro-how">' + esc(sub) + '</div>';
+  if (rep) {
+    var count = moveCounts(G), tiles = INTRO_TILES.slice(), est = rep.estRating || {};
+    if (count.miss) tiles[3] = "miss";      // a missed chance matters more than an inaccuracy
+    html += coachSay(esc(gameStory(G))) + '<div class="tiles">' + tiles.map(function (c) {
+      var k = count[c] || 0, M = MOVE_CLASS[c];
+      return '<div class="tile' + (k ? '' : ' zero') + '"><span class="ic" style="background:' + M.c + '">' + M.t + '</span><b class="num">' + k + '</b><small>' + M.word.replace(" move", "") + '</small></div>';
+    }).join("") + '</div><p class="small muted" style="margin:0 0 4px">Accuracy <b class="num">' + Math.round(rep.acc) + '%</b>' + (est.me ? ', played like <b class="num">' + est.me + '</b>' : '') + '</p>';
+  } else html += coachSay(G.error ? esc(G.error) : "Give me a moment: I’m checking every move with the engine.") +
+    (G.busy ? '<p class="muted small" id="itext" style="margin:0">Checking every move with Stockfish…</p><div class="progress"><i id="ibar"></i></div>' : '');
+  return html + '<button class="btn wide" id="introgo">' + (rep ? "Game review" : "Open the game") + '</button>' +
+    (rep && rep.moments.length ? '<button class="btn quiet wide" id="introbad">Go to the first mistake</button>' : '');
+}
+function closeIntro() {
+  var sheet = document.getElementById("intro");
+  if (sheet && sheet.parentNode) sheet.parentNode.removeChild(sheet);
+  if (state.game) state.game.intro = false;
+}
+function renderIntro() {                    // fills the summary in; called again when the analysis arrives
+  var G = state.game, box = document.getElementById("introin");
+  if (!G || !G.intro || !box) return;
+  box.innerHTML = introHtml(G);
+  $("#introx").onclick = closeIntro;
+  $("#introgo").onclick = closeIntro;      // the review starts at the first move, with the coach on every one
+  if ($("#introbad")) $("#introbad").onclick = function () { var m = G.report.moments[0]; closeIntro(); gameGo(m.ply + 1); };
+}
+function openIntro() {
+  var G = state.game; if (!G) return;
+  closeIntro();
+  var sheet = document.createElement("div");
+  sheet.className = "sheet"; sheet.id = "intro";
+  sheet.innerHTML = '<div class="sheet-in intro" id="introin" role="dialog" aria-label="How the game went"></div>';
+  document.body.appendChild(sheet);
+  sheet.onclick = function (e) { if (e.target === sheet) closeIntro(); };
+  G.intro = true;
+  renderIntro();
+}
 
 /* ---------- one game ---------- */
 function openGame(id, ply) {
@@ -4381,32 +4559,37 @@ function openGame(id, ply) {
   var rp = replay(g.pgn);
   if (!rp) { renderGames("This game couldn’t be read."); return; }
   if (state.train) { state.train.closed = true; state.train = null; }
-  state.game = { meta: g, sans: rp.sans, fens: rp.fens, moves: rp.moves, report: store.get("rep:" + g.id, null), ply: 0, showBest: false, busy: false, error: "",
+  state.game = { meta: g, sans: rp.sans, fens: rp.fens, moves: rp.moves, report: g.guest ? g.rep || null : store.get("rep:" + g.id, null), ply: 0, showBest: false, busy: false, error: "",
     seen: {},           // your mistakes whose better move has been shown or found (index of the move -> true)
     retry: null };      // set while you are trying to find the better move for one of them
   var G = state.game;
   if (hydrateReport(g, G.report, rp)) saveReport(g, G.report);       // a report from the Telegram bot: write its explanations
   if (ply !== undefined) G.ply = Math.max(0, Math.min(ply, rp.sans.length));
-  else if (G.report && G.report.moments.length) G.ply = G.report.moments[0].ply + 1;
   render(); window.scrollTo(0, 0);
+  if (ply === undefined) openIntro();       // opened from a list: first the summary, then the review from the first move
   if (!G.report) runAnalysis();
 }
-function closeGame() { closeShare(); if (state.game) { state.game.closed = true; state.game = null; render(); } }
+function closeGame() { closeShare(); closeIntro(); if (state.game) { state.game.closed = true; state.game = null; render(); } }
 async function runAnalysis() {
   var G = state.game; if (!G || G.busy) return;
   G.busy = true; G.error = ""; G.report = null; renderGame();
   try {
     var rep = await analyseGame(G.meta, function (f, at) {
       if (state.game !== G) return;
-      var bar = $("#pbar"), text = $("#ptext");
-      if (bar) bar.style.width = Math.round(f * 100) + "%";
-      if (text && at) text.textContent = at.deep ? "Taking a closer look at the key moments…" : "Checking move " + Math.ceil(at.ply / 2) + " of " + Math.ceil(at.n / 2) + "…";
+      var words = at ? (at.deep ? "Taking a closer look at the key moments…" : "Checking move " + Math.ceil(at.ply / 2) + " of " + Math.ceil(at.n / 2) + "…") : "";
+      [["#pbar", "#ptext"], ["#ibar", "#itext"]].forEach(function (ids) {       // in the review, and in the summary while it is open
+        var bar = $(ids[0]), text = $(ids[1]);
+        if (bar) bar.style.width = Math.round(f * 100) + "%";
+        if (text && words) text.textContent = words;
+      });
     }, function () { return G.closed; });
-    saveReport(G.meta, rep); G.report = rep; G.seen = {}; G.retry = null;
-    if (rep.moments.length) G.ply = rep.moments[0].ply + 1;
+    if (G.meta.guest) { G.meta.rep = rep; G.meta.a = summaryOf(rep); }      // another player's game: kept while the app is open, never saved
+    else saveReport(G.meta, rep);
+    G.report = rep; G.seen = {}; G.retry = null;
+    if (rep.moments.length && !G.intro) G.ply = rep.moments[0].ply + 1;
   } catch (e) { G.error = e.message || "Analysis failed."; }
   G.busy = false;
-  if (state.game === G) renderGame();
+  if (state.game === G) { renderGame(); renderIntro(); }
 }
 // Clock facts for the move with index i: time left afterwards and time spent on it.
 function clockAt(g, i) {
@@ -4912,7 +5095,8 @@ function coachNotes(G) {
   var tone = function (diff, margin) { return diff >= margin ? "up" : diff <= -margin ? "down" : "flat"; };
   var pc = function (n) { return '<b class="num">' + Math.round(n) + '%</b>'; };
   var base = usual("acc");
-  if (base === null) {
+  if (g.guest) notes.push(["info", "Accuracy " + pc(rep.acc) + " for " + esc(g.guest) + ". I look at this game from their side: “you” below means " + esc(g.guest) + "."]);
+  else if (base === null) {
     notes.push(["info", "Accuracy " + pc(rep.acc) + ". Once three or more of your games are analysed, I’ll compare every game with your usual level, phase by phase."]);
   } else {
     var t = tone(rep.acc - base, 5);
@@ -4959,12 +5143,12 @@ function coachNotes(G) {
     if (g.code === "timeout") notes.push(["down", "You lost on time" + (rep.wp[rep.wp.length - 1] >= 60 ? " in a position you were winning." : ".")]);
   }
   // this opening in your other games
-  var same = state.games.filter(function (x) { return !x.local && x.id !== g.id && x.family === g.family && x.color === g.color; });
+  var same = g.guest ? [] : state.games.filter(function (x) { return !x.local && x.id !== g.id && x.family === g.family && x.color === g.color; });
   if (g.family !== "Unknown" && same.length >= 3) {
     var wins = same.filter(function (x) { return x.result === "win"; }).length;
     notes.push(["info", "You have played the " + esc(g.family) + " as " + g.color + " in " + same.length + " other games and won " + pct(wins, same.length) + " of them."]);
   }
-  if (rep.moments.length) notes.push(["info", "The mistakes from this game are in your blunder trainer on the Train tab."]);
+  if (rep.moments.length && !g.guest) notes.push(["info", "The mistakes from this game are in your blunder trainer on the Train tab."]);
   return notes;
 }
 function renderGame() {
@@ -5004,43 +5188,50 @@ function renderGame() {
   var clockHtml = clk ? '<span class="clock">' + clockText(clk.left) + ' left, ' + (clk.spent < 10 ? clk.spent.toFixed(1) : Math.round(clk.spent)) + ' s used</span>' : '';
   // The title line and the graph/buttons under it never change size, so nothing jumps while you step through.
   // The explanation, which varies in length, comes after them.
-  var title, body = "";
-  if (i < 0) { title = '<div class="mv">Starting position</div>'; body = '<div class="why muted">Step through the game with the arrows, swipe the board, or drag across the graph.</div>'; }
+  // say: what the coach says about this move. It has a part of its own: above the board on a phone, on top
+  // of the panel on a computer. The small number in it is your chance to win in this position.
+  // body: what else belongs to the move (the better line, the buttons), under the list of moves.
+  var title, body = "", say = "";
+  var odds = rep && rep.wp[G.ply] !== undefined ? '<span class="odds num" title="Your chance to win here">' + rep.wp[G.ply] + '%</span>' : '';
+  if (i < 0) { title = '<div class="mv">Starting position</div>'; say = coachLine(G, -1); body = '<div class="why muted">Use the arrows or swipe the board to step through the game.</div>'; }
   else {
     var cls = rep ? moveClass(G.sans, rep, i) : "";
+    var lead = moment ? '<b>' + esc(G.sans[i]) + '</b> is a ' + (moment.kind === "miss" ? "missed chance" : moment.kind) + '. ' : '';
     title = '<div class="mv">' + esc(moveNo(G.fens[i]) + " " + G.sans[i]) + (kind ? KIND_SIGN[kind] : '') + (cls ? '<span class="tag" style="background:' + MOVE_CLASS[cls].c + '">' + MOVE_CLASS[cls].word + '</span>' : '') + '</div>' + clockHtml;
     var went = moment ? 'Your position went from <span class="num">' + moment.ev0 + '</span> to <span class="num">' + moment.ev1 + '</span>' +
       (moment.punish ? ' after <b>' + esc(moveNo(G.fens[i + 1]) + " " + moment.punish) + '</b>' : '') + '.' : '';
     if (R) {
       // Retry: the board shows the position before the mistake and takes your move.
-      if (R.status === "right") body = '<div class="feedback"><div class="verdict good">' + (R.exact ? 'Correct' : 'That works too') + '</div>' +
-        (R.exact ? '' : '<div class="small muted">The engine’s first choice was ' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '.</div>') +
-        '<div class="why-text"><span class="muted">In the game you played ' + esc(G.sans[i]) + '.</span> ' + esc(moment.why || "") + '</div>' +
-        '<div class="btn-row"><button class="btn" id="rdone">Back to the review</button></div></div>';
-      else body = '<div class="feedback">' + (R.status === "checking" ? '<div class="verdict">Checking your move…</div>'
-        : (R.note ? '<div class="verdict bad">' + esc(R.note) + '</div>' + (R.hint ? coachSay(R.hint) : '')
-          : '<div class="verdict">Find a better move than ' + esc(G.sans[i]) + '</div><p class="muted small" style="margin-top:6px">Drag a piece to its square, or tap the piece and then the square.</p>') +
-        '<div class="btn-row"><button class="btn quiet" id="rshow">Show the answer</button><button class="btn quiet" id="rdone">Stop</button></div>') + '</div>';
+      if (R.status === "right") {
+        say = (R.exact ? 'Correct. ' : 'That works too. ') + 'In the game you played <b>' + esc(G.sans[i]) + '</b>. ' + esc(moment.why || "");
+        body = '<div class="feedback"><div class="verdict good">' + (R.exact ? 'Correct' : 'That works too') + '</div>' +
+          (R.exact ? '' : '<div class="small muted">The engine’s first choice was ' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '.</div>') +
+          '<div class="btn-row"><button class="btn" id="rdone">Back to the review</button></div></div>';
+      } else {
+        say = R.status === "checking" ? THINKING : R.note ? R.hint || esc(R.note)
+          : lead + 'Now find something better. Drag a piece to its square, or tap the piece and then the square.';
+        body = '<div class="feedback">' + (R.status === "checking" ? '<div class="verdict">Checking your move…</div>'
+          : (R.note ? '<div class="verdict bad">' + esc(R.note) + '</div>' : '<div class="verdict">Find a better move than ' + esc(G.sans[i]) + '</div>') +
+          '<div class="btn-row"><button class="btn quiet" id="rshow">Show the answer</button><button class="btn quiet" id="rdone">Stop</button></div>') + '</div>';
+      }
     } else if (moment && !G.seen[i] && moment.best) {
       // Your mistake, and the better move has not been shown yet: offer to find it first.
       var gives = moment.bestSan && (moment.why || "").indexOf(moment.bestSan) >= 0;      // the explanation would name the answer
-      body = '<div class="why-text">' + esc(gives || !moment.why ? (moment.kind === "miss" ? "Your opponent had just slipped, and there was a way to make them pay." : "There was a better move here.") : moment.why) + '</div>' +
-        '<div class="why">' + went + '</div>' +
+      say = odds + lead + esc(gives || !moment.why ? (moment.kind === "miss" ? "Your opponent had just slipped, and there was a way to make them pay." : "There was a better move here.") : moment.why);
+      body = '<div class="why">' + went + '</div>' +
         '<div class="btn-row"><button class="btn" id="rtry">Retry this move</button><button class="btn quiet" id="toggle">Show follow-up</button></div>';
     } else if (moment && G.showBest && F) {
       // The better line is on the board as numbered arrows, and can be played out.
-      body = (moment.why ? '<div class="why-text">' + esc(moment.why) + '</div>' : '') +
-        '<div class="why">Better was <b>' + esc(moment.line || moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>' + (moment.does ? ', which ' + esc(moment.does) : '') + '.</div>' +
+      say = odds + lead + esc(moment.why || "");
+      body = '<div class="why">Better was <b>' + esc(moment.line || moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>' + (moment.does ? ', which ' + esc(moment.does) : '') + '.</div>' +
         '<div class="btn-row">' + (F.moves.length > 1 ? '<button class="btn" id="fplay"' + (F.playing ? ' disabled' : '') + '>' + followLabel(F) + '</button>' : '') +
         '<button class="btn quiet" id="toggle">Show what I played</button></div>';
     } else if (moment) {
-      body = (moment.why ? '<div class="why-text">' + esc(moment.why) + '</div>' : '') +
-        '<div class="why">Better was <b>' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>' + (moment.does ? ', which ' + esc(moment.does) : '') + '. ' + went + ' ' +
+      say = odds + lead + esc(moment.why || "");
+      body = '<div class="why">Better was <b>' + esc(moveNo(G.fens[i]) + " " + moment.bestSan) + '</b>' + (moment.does ? ', which ' + esc(moment.does) : '') + '. ' + went + ' ' +
         '<button class="link" id="toggle">' + (G.showBest ? 'Show what I played' : 'Show follow-up') + '</button>' +
         (moment.best ? ' <button class="link" id="rtry">Retry this move</button>' : '') + '</div>';
-    } else if (rep) {
-      body = '<div class="why muted">' + (mine ? 'Your move' : esc(g.opp) + '’s move') + (kind === "inaccuracy" ? ', slightly inaccurate.' : rep.kinds[i] === "f" ? ', the only legal move.' : '.') + ' You have a <span class="num">' + rep.wp[G.ply] + '%</span> chance to win here.</div>';
-    }
+    } else say = odds + coachLine(G, i);
   }
   // Parts that only depend on the analysis are made once and kept.
   if (!G.cache || G.cache.rep !== rep) G.cache = { rep: rep, rest: "", restKey: null,
@@ -5050,11 +5241,11 @@ function renderGame() {
         '<button data-ply="' + (k + 1) + '"' + (kk ? ' class="' + kk + '"' : '') + '>' + esc(san) + (ic ? '<i class="ic ' + cl + '" style="background:' + MOVE_CLASS[cl].c + '">' + ic + '</i>' : '') + '</button>';
     }).join(""),
     graph: rep ? graphSvg(rep, n) : "", phases: rep ? phaseBands(rep) : "" };
-  var who = (g.color === "white" ? "White" : "Black") + ' vs ' + esc(g.opp), meW = g.color === "white";
+  var who = (g.guest ? esc(g.guest) + ', ' : '') + (g.color === "white" ? "White" : "Black") + ' vs ' + esc(g.opp), meW = g.color === "white";
   var shown = (G.showBest || R) && moment ? i : G.ply, whiteToMove = fen.split(" ")[1] === "w";
   var bar = function (white) {              // one player's bar: the opponent's goes above the board, yours below
     var isMe = white === meW;
-    return hudHtml({ name: isMe ? state.user || "You" : g.opp, rating: isMe ? g.ur : g.or, white: white, fen: fen, clock: clockOf(g, shown, white), turn: whiteToMove === white });
+    return hudHtml({ name: isMe ? g.guest || state.user || "You" : g.opp, rating: isMe ? g.ur : g.or, white: white, fen: fen, clock: clockOf(g, shown, white), turn: whiteToMove === white });
   };
   var parts = [
     { id: "ghead", cls: "g-head", html: '<div><button class="back" id="back">‹ Back</button><div class="who">' + who + '</div>' +
@@ -5062,7 +5253,8 @@ function renderGame() {
       '<div class="g-tools"><span class="badge ' + g.result + '">' + { win: "Won", draw: "Draw", loss: "Lost" }[g.result] + '</span>' +
       (rep ? '<button class="icon-btn" id="share" aria-label="Share a picture of this move or game">' + SHARE_ICON + '</button>' : '') + '</div>' },
     { stage: { fen: fen, flip: flip, o: marks, bar: rep ? { win: rep.wp[shown], meWhite: meW } : null, top: bar(!meW), bot: bar(meW) } },
-    { id: "caphead", cls: "caption cap-head", html: title }
+    { id: "caphead", cls: "caption cap-head", html: title },
+    { id: "gsay", cls: "gsay", html: coachSay(say) }
   ];
   if (rep) parts.push({ id: "graph", cls: "graph", html: G.cache.graph }, { id: "gphases", html: G.cache.phases });
   else parts.push({ id: "gstatus", html: G.busy ? '<p class="muted small" id="ptext">Checking every move with Stockfish…</p><div class="progress"><i id="pbar"></i></div>'
@@ -5084,10 +5276,10 @@ function renderGame() {
     var restKey = Object.keys(G.seen).sort().join(",");       // the part below changes only when a better move is revealed
     if (G.cache.restKey !== restKey) {
       var est = rep.estRating || {}, estLine = function (r) { return r ? '<div class="small muted est">played like <b class="num">' + r + '</b></div>' : ''; };
-      var html = '<div class="summary"><div><div class="small muted">Your accuracy</div><div class="big">' + Math.round(rep.acc) + '%</div>' + estLine(est.me) + '</div>' +
+      var html = '<div class="summary"><div><div class="small muted">' + (g.guest ? esc(g.guest) : 'Your accuracy') + '</div><div class="big">' + Math.round(rep.acc) + '%</div>' + estLine(est.me) + '</div>' +
         '<div><div class="small muted">' + esc(g.opp) + '</div><div class="big">' + Math.round(rep.oppAcc) + '%</div>' + estLine(est.opp) + '</div></div>' +
         '<p class="small muted">' + listText([plural(rep.blunder, "blunder"), plural(rep.mistake, "mistake"), rep.inaccuracy === 1 ? "1 inaccuracy" : rep.inaccuracy + " inaccuracies"]
-          .concat(rep.miss ? [plural(rep.miss, "missed chance")] : [])) + ' from you.' +
+          .concat(rep.miss ? [plural(rep.miss, "missed chance")] : [])) + (g.guest ? ' from ' + esc(g.guest) + '.' : ' from you.') +
         (est.me || est.opp ? ' “Played like” is a rough estimate of the rating this one game was played at, from its accuracy.' : '') + '</p>';
       html += '<h2 class="with-face">' + coachFace() + 'Coach’s notes</h2><ul class="notes">' + coachNotes(G).map(function (n) { return '<li class="' + n[0] + '">' + n[1] + '</li>'; }).join("") + '</ul>';
       html += '<h2>Where it turned</h2>';
@@ -5200,6 +5392,156 @@ async function retryMove(move) {
   renderGame();
   if (right && R.last) burst(R.last.to, flip);
 }
+/* ---------- the coach on every move ----------
+   Whatever game is on the board, the coach says something about the move just played: first what it
+   does, read from the board alone (no engine), and then how good it was once the game is analysed.
+   moveSays never judges a move. "Takes the undefended knight" is a fact of the board; "wins a knight"
+   would be a claim about what follows, and only the engine's line can back that. */
+var HOME_MINOR = { n: { b1: 1, g1: 1, b8: 1, g8: 1 }, b: { c1: 1, f1: 1, c8: 1, f8: 1 } };
+// What move `uci` does in `fen`, as words that follow "It ": "takes back on d6", "develops your knight".
+//   o.a, o.v   how to name the mover's pieces and the other side's ("your ", "their "; "the " when left out)
+//   o.prev     {to, captured} of the move before it, when that was a capture
+//   o.opening  the game is still in its opening      o.endgame  it is an endgame
+//   o.sac      the move is known to be a sacrifice that works (a brilliant move)
+function moveSays(fen, uci, o) {
+  o = o || {};
+  var c = new Chess(fen), A = c.turn() === "w", g0 = gridOf(fen), m = c.move(uciToMove(uci)); if (!m) return "";
+  if (c.in_checkmate()) return "";
+  var fenA = c.fen(), g1 = gridOf(fenA), N = PIECE_NAME, pt = m.piece, to = m.to, f = to[0];
+  var a = o.a === undefined ? "the " : o.a, v = o.v === undefined ? "the " : o.v;
+  var check = c.in_check(), tail = check ? ", with check" : "";
+  if (m.flags.indexOf("k") >= 0 || m.flags.indexOf("q") >= 0)
+    return "castles " + (m.flags.indexOf("k") >= 0 ? "kingside" : "queenside") + ": the king is tucked away and the rook comes into play" + tail;
+  if (m.promotion) return (m.captured ? "takes " + v + N[m.captured] + " and " : "") + "promotes the pawn to a " + N[m.promotion] + tail;
+  if (m.captured) {
+    if (m.flags.indexOf("e") >= 0) return "takes " + v + "pawn en passant" + tail;
+    if (o.sac && offersPiece(fen, fenA, to)) return "gives up " + a + N[pt] + " for " + v + N[m.captured] + " on " + to + tail;
+    // a capture that leaves the capturing piece to be taken for more than it took: said as it is, not judged
+    var risk = offersPiece(fen, fenA, to) ? ", though " + a + N[pt] + " can be taken there" : "";
+    if (o.prev && o.prev.captured && o.prev.to === to)
+      return (o.prev.captured === m.captured && m.captured !== "p" && !risk ? "takes back, and the " + N[m.captured] + "s are traded" : "takes back on " + to) + tail + risk;
+    return "takes " + v + (attackers(g0, to, !A).length ? "" : "undefended ") + N[m.captured] + " on " + to + tail + risk;
+  }
+  if (o.sac && offersPiece(fen, fenA, to)) return "offers " + a + N[pt] + " on " + to + tail;
+  if (pt !== "k" && pieceWorth(pt) >= 3 && legalExchange(fenA, to) > 0)       // it can be taken where it lands, and taking it pays
+    return (check ? "gives check and leaves " : "leaves ") + a + N[pt] + " on " + to + " where it can be taken";
+  var says = [], safe = pt === "k" || exchange(g1, to, !A) <= 0;      // the piece is not simply lost where it now stands
+  if (safe && pt !== "p" && pt !== "k" && exchange(g0, m.from, !A) > 0) says.push("moves " + a + N[pt] + " out of danger");
+  // what the piece attacks from its new square and did not attack before: something worth more than itself, or something loose
+  var hit = !safe ? [] : Object.keys(g1).filter(function (s) {
+    var x = g1[s];
+    return x.w !== A && x.t !== "k" && x.t !== "p" && attackers(g1, s, A).indexOf(to) >= 0 && attackers(g0, s, A).indexOf(m.from) < 0 &&
+      (pieceWorth(x.t) > pieceWorth(pt) || exchange(g1, s, A) > 0);
+  }).sort(function (p, q) { return pieceWorth(g1[q].t) - pieceWorth(g1[p].t); });
+  if (hit.length >= 2 && !check) says.push("attacks " + v + piecesNamed([g1[hit[0]].t, g1[hit[1]].t]) + " at once");
+  else if (hit.length) { says.push((check ? "gives check and " : "") + "attacks " + v + N[g1[hit[0]].t] + " on " + hit[0] + (check ? " at the same time" : "")); tail = ""; }
+  if (!says.length) {       // one of the mover's own pieces could be taken before the move and cannot be now
+    var kept = Object.keys(g0).filter(function (s) {
+      var x = g0[s];
+      return x.w === A && s !== m.from && x.t !== "k" && pieceWorth(x.t) >= 3 && g1[s] && exchange(g0, s, !A) > 0 && exchange(g1, s, !A) <= 0;
+    });
+    if (kept.length) says.push("protects " + a + N[g0[kept[0]].t] + " on " + kept[0]);
+  }
+  if (!says.length) {
+    var r = fileRank(to)[1], up = A ? r : 7 - r, pawns = Object.keys(g1).filter(function (s) { return s[0] === f && g1[s].t === "p"; });
+    var mid = function (s) { var p = fileRank(s); return Math.max(Math.abs(p[0] - 3.5), Math.abs(p[1] - 3.5)); };
+    if (o.opening && HOME_MINOR[pt] && HOME_MINOR[pt][m.from]) says.push("develops " + a + N[pt] + (pt === "b" && /^[bg][27]$/.test(to) ? " onto the long diagonal" : ""));
+    else if (o.opening && pt === "p" && /^[de][45]$/.test(to)) says.push("takes space in the centre");
+    else if (pt === "r" && m.from[0] !== f && !pawns.some(function (s) { return g1[s].w === A; })) says.push("puts " + a + "rook on the " + (pawns.length ? "half-open " : "open ") + f + "-file");
+    else if (pt === "p" && up >= 4 && passedPawn(g1, to, A)) says.push("pushes " + a + "passed " + f + "-pawn" + (up === 6 ? ", one step from promotion" : ""));
+    else if (pt === "k" && o.endgame && mid(to) < mid(m.from)) says.push("brings " + a + "king towards the centre");
+  }
+  if (!says.length) {
+    if (check) return "gives check";
+    says.push(pt === "p" ? "pushes " + a + f + "-pawn" : "moves " + a + N[pt] + " to " + to);
+  }
+  return says.slice(0, 2).join(" and ") + tail;
+}
+// What move i of the open game does. Kept, because it only changes when the analysis arrives.
+function saysOf(G, i) {
+  var rep = G.report;
+  if (!G.said || G.said.rep !== rep) G.said = { rep: rep, at: {} };
+  if (G.said.at[i] === undefined) {
+    var text = "";
+    try {
+      var fen = G.fens[i], mv = G.moves[i], white = fen.split(" ")[1] === "w", mine = white === (G.meta.color === "white");
+      var was = i > 0 && /x/.test(G.sans[i - 1]) ? G.moves[i - 1].to : "", ph = rep && rep.phases && rep.phases[i] || phaseAt(fen, "o");
+      text = moveSays(fen, mv.from + mv.to + (mv.promotion || ""), { a: mine ? "your " : "their ", v: mine ? "their " : "your ",
+        prev: was ? { to: was, captured: (gridOf(G.fens[i - 1])[was] || { t: "p" }).t } : null,
+        opening: ph === "o", endgame: ph === "e" || phaseAt(fen, "") === "e", sac: !!rep && rep.kinds[i] === "r" });
+    } catch (e) {}
+    G.said.at[i] = text;
+  }
+  return G.said.at[i];
+}
+// How far your winning chances moved with move i, in words. "" when they barely moved, or not the way the class says.
+function oddsMove(rep, i, up) {
+  var a = rep.wp[i], b = rep.wp[i + 1], d = up ? b - a : a - b;
+  if (!(d >= 3)) return "";
+  return " Your chances " + (up ? (d >= 20 ? "jump" : "rise") : (d >= 20 ? "drop" : "slip")) + ' from <span class="num">' + a + '%</span> to <span class="num">' + b + '%</span>.';
+}
+// The coach's comment on move i of the open game (i = -1: the starting position), as HTML. It needs no
+// engine, so it is there the moment you step onto a move. Your own blunders, mistakes and misses get their
+// stored explanation instead (see renderGame); this covers every other move, and both players.
+function coachLine(G, i) {
+  var g = G.meta, rep = G.report, n = G.sans.length, meW = g.color === "white", opp = esc(g.opp);
+  if (i < 0) return (g.guest ? "This is " + esc(g.guest) + "’s game" : "This is your game") + " with " + (meW ? "White" : "Black") + " against <b>" + opp + "</b>. " +
+    (g.guest ? "I look at it from " + esc(g.guest) + "’s side, so “you” in my comments means " + esc(g.guest) + ". " : "") +
+    (rep ? "Step through it and I’ll say something about every move." : "Step through it while I check every move with the engine.");
+  var san = G.sans[i], B = "<b>" + esc(san) + "</b>", mine = (G.fens[i].split(" ")[1] === "w") === meW;
+  var says = saysOf(G, i), It = says ? " It " + esc(says) + "." : "";
+  if (/#/.test(san)) {
+    var mo = null, mv = G.moves[i];
+    try { mo = motifOf(G.fens[i], mv.from + mv.to + (mv.promotion || ""), []); } catch (e) {}
+    return B + " is checkmate" + (mo && mo.k === "backrank" ? ", on the back rank: the king is boxed in by its own pieces." : ".") + (mine ? " Well played." : "");
+  }
+  if (!rep) return says ? B + " " + esc(says) + "." : B + ".";
+  var cls = moveClass(G.sans, rep, i), seed = g.id + ":" + i, from = mine ? "" : " from " + opp;
+  if (cls === "book") {
+    var name = bookInfo(G.sans.slice(0, i + 1)).name, before = i ? bookInfo(G.sans.slice(0, i)).name : "";
+    return B + " is opening theory" + (name && name !== before ? ": the " + esc(name) : "") + "." + It;
+  }
+  if (cls === "forced") return B + " is the only legal move.";
+  if (cls === "brilliant") return B + " is brilliant" + from + ": a sacrifice that works." + It;
+  if (cls === "great") return B + " is a great move" + from + ": nothing else was nearly as good." + It;
+  if (cls === "best") return B + (mine ? pick(seed, [" is the best move here.", " is exactly right.", " is the engine’s first choice."]) : " is the best move for " + opp + " here.") + It;
+  if (cls === "good") return B + (mine ? pick(seed, [" is a good move.", " is a sound move.", " is fine."]) : " is a good move from " + opp + ".") + It;
+  if (cls === "inaccuracy") return B + " is slightly inaccurate" + from + "." + It + oddsMove(rep, i, !mine);
+  var word = cls === "miss" ? "missed chance" : cls;
+  if (mine) return B + " is a " + word + ".";
+  if (cls === "miss") return B + " is a missed chance for " + opp + ": you had just slipped, and this lets you off." + It;
+  var next = i + 1 < n ? moveClass(G.sans, rep, i + 1) : "";
+  return B + " is a " + word + " by " + opp + "." + It + oddsMove(rep, i, true) +
+    (/^(best|great|brilliant|mate)$/.test(next) ? " You answered with the right move, <b>" + esc(G.sans[i + 1]) + "</b>."
+      : /^(miss|mistake|blunder)$/.test(next) ? " You didn’t make the most of it." : "");
+}
+// The same on the analysis board, where you move for both sides: what the last move does, and how good it
+// was once the engine has compared the positions before and after it. grade: "" while that is not known.
+function analysisSays(A, hist, grade) {
+  var n = hist.length, last = n ? hist[n - 1] : null;
+  if (!last) return "Move the pieces for both sides. I’ll say what each move does, and how good it is as soon as the engine has looked.";
+  var B = "<b>" + esc(last.san) + "</b>";
+  if (/#/.test(last.san)) return B + " is checkmate.";
+  var key = n + ":" + last.san + last.from, says;
+  A.facts = A.facts || {};
+  if (A.facts[key] === undefined) {
+    A.facts[key] = "";
+    try {
+      var c = A.t.chess, back = c.undo(), fen = c.fen(); c.move(back);       // the position before the move
+      var p = n > 1 ? hist[n - 2] : null;
+      A.facts[key] = moveSays(fen, last.from + last.to + (last.promotion || ""), { prev: p && p.captured ? { to: p.to, captured: p.captured } : null,
+        opening: phaseAt(fen, "o") === "o", endgame: phaseAt(fen, "") === "e" });
+    } catch (e) {}
+  }
+  says = A.facts[key];
+  var It = says ? " It " + esc(says) + "." : "", said = A.said[n] || "";
+  if (!grade) return says ? B + " " + esc(says) + "." : B + ".";
+  if (grade === "book") return B + " is opening theory." + It;
+  if (grade === "best") return B + " is the best move here." + It;
+  if (grade === "good") return B + " is a good move." + It + (said ? " " + said : "");
+  return B + " is " + (grade === "inaccuracy" ? "slightly inaccurate" : "a " + grade) + "." + (said ? " " + said : It);
+}
+
 /* ---------- ask the coach ----------
    Questions about the position on the board, answered from fresh engine lines: why a move was good or bad,
    and what the side that just moved is threatening. Answers come with arrows on the board. */
@@ -6131,8 +6473,7 @@ function analysisGrade() {
       var ex = explain(p.fen, p.uci, p.prev.pv, A.ev.pv, p.prev, A.ev, p.white, mateIn, bestSan), named = bestSan && ex.why.indexOf(bestSan) >= 0;
       var does = bestSan && !named ? bestDoes(p.fen, p.uci, p.prev.pv, A.ev.pv, p.prev, A.ev, p.white) : "";
       text = esc(ex.why) + (bestSan && !named ? " Better was <b>" + esc(bestSan) + "</b>" + (does ? ", which " + esc(does) : "") + "." : "");
-    } else if (grade === "good" && bestSan) text = "Fine. The engine’s first choice was <b>" + esc(bestSan) + "</b>, but there is little in it.";
-    else if (grade === "best") text = "The engine’s first choice.";
+    } else if (grade === "good" && bestSan) text = "The engine’s first choice was <b>" + esc(bestSan) + "</b>, but there is little in it.";
   } catch (e) {}
   A.said[n] = text;
 }
@@ -6173,7 +6514,7 @@ function renderAnalysis() {
   if (grade) o.badge = { sq: last.to, kind: grade };
   if (grade && calloutText(grade)) o.callout = { sq: last.to, kind: grade, text: calloutText(grade) };
   var over = c.in_checkmate() ? (c.turn() === "w" ? "Black" : "White") + " wins by checkmate" : c.in_stalemate() ? "Stalemate: a draw" : c.game_over() ? "Draw" : "";
-  var info;
+  var info, note = coachSay(analysisSays(A, hist, grade === "mate" ? "" : grade));      // the coach on the last move, there at once
   if (over) info = '<div class="verdict">' + over + '</div>';
   else if (A.engineError) info = '<div class="note err">' + esc(A.engineError) + '</div>';
   else if (!A.ev) info = '<div class="verdict muted">Thinking…</div><p class="muted small" style="margin-top:6px">' + (c.turn() === "w" ? "White" : "Black") + ' to move.</p>';
@@ -6183,9 +6524,7 @@ function renderAnalysis() {
     if (A.threat && A.threat.fen === fen && A.threat.arrows.length) { o.arrow = null; o.arrows = A.threat.arrows; }
     A.win = w;                              // White's chances, kept so the bar stays where it is while the engine thinks
     info = '<div class="verdict"><span class="num">' + evalText(A.ev, 1) + '</span> <span style="font:500 15px var(--ui)">' + evalWords(A.ev) + '</span></div>' +
-      (grade ? '<p class="small" style="margin-top:6px"><span class="tag" style="background:' + MOVE_CLASS[grade].c + ';color:#fff;font-weight:600;padding:2px 8px;border-radius:99px">' + MOVE_CLASS[grade].word + '</span> <b class="num" style="font-size:16px">' + esc(last.san) + '</b></p>' : '') +
       '<p class="small" style="margin-top:6px"><span class="muted">' + (c.turn() === "w" ? "White" : "Black") + ' to move. Best line' + (A.deep ? "" : " (still thinking)") + ':</span> <b class="num" style="font-size:16px;font-weight:500">' + esc(line) + '</b></p>' +
-      (grade && grade !== "book" && A.said[hist.length] ? coachSay(A.said[hist.length]) : '') +
       '<div class="ask"><button id="athreat" aria-pressed="' + !!(A.threat && A.threat.fen === fen) + '">What’s the threat?</button></div>' +
       (A.threat && A.threat.fen === fen ? coachSay(A.threat.busy ? THINKING : A.threat.html) : '');
   }
@@ -6200,6 +6539,7 @@ function renderAnalysis() {
     { id: "ghead", cls: "g-head", html: '<div><button class="back" id="back">‹ Back</button><div class="who">' + esc(A.title) + '</div>' +
       '<div class="small muted">Move the pieces for both sides. Drag a piece, or tap it and then its square.</div></div>' },
     { stage: { fen: fen, flip: A.flip, o: o, bar: { win: A.flip ? 100 - win : win, meWhite: !A.flip }, top: side(A.flip), bot: side(!A.flip) } },
+    { id: "asay", cls: "gsay", html: note },
     { id: "afeed", cls: "feedback mid", html: info },
     { id: "gnav", cls: "nav", html: '<button data-go="start" aria-label="Back to the start">⏮</button><button data-go="prev" aria-label="Take back a move">◀</button>' +
       '<button data-go="next" aria-label="Forward a move">▶</button><button data-go="end" aria-label="Forward to the end">⏭</button>' },
@@ -6214,7 +6554,7 @@ function renderAnalysis() {
   $("#gnav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; analysisStep(d === "start" || d === "prev" ? -1 : 1, d === "start" || d === "end"); };
   $("#aflip").onclick = function () { A.flip = !A.flip; renderAnalysis(); };
   $("#abest").onclick = function () { A.showBest = !A.showBest; renderAnalysis(); };
-  $("#anew").onclick = function () { A.t = { chess: new Chess(), sel: null }; A.redo = []; A.grades = {}; A.said = {}; A.title = "Analysis board"; A.returnGame = null; A.start = null; analysisThink(); renderAnalysis(); };
+  $("#anew").onclick = function () { A.t = { chess: new Chess(), sel: null }; A.redo = []; A.grades = {}; A.said = {}; A.facts = {}; A.title = "Analysis board"; A.returnGame = null; A.start = null; analysisThink(); renderAnalysis(); };
   if ($("#athreat")) $("#athreat").onclick = async function () {
     if (A.threat && A.threat.fen === fen) { A.threat = null; return renderAnalysis(); }
     var T = A.threat = { fen: fen, busy: true, html: "", arrows: [] }; renderAnalysis();
@@ -6431,7 +6771,7 @@ async function runBatch() {
 }
 
 /* ---------- scout an opponent ---------- */
-var SCOUT_MONTHS = 2, SCOUT_GAMES = 5;
+var SCOUT_MONTHS = 2, SCOUT_GAMES = 5, SCOUT_LIST = 12;
 function renderScout() {
   var S = state.scout || {};
   var html = '<h1>Scout an opponent</h1><p class="muted">Look up any Chess.com player before you play them: what they open with, where they score badly, and how they lose.</p>' +
@@ -6479,6 +6819,8 @@ function renderScout() {
       } else if (S.analysing) html += '<p class="small muted" id="stext">Analysing their games… Keep this screen open.</p><div class="progress"><i id="sbar" style="width:' + (S.progress || 0) * 100 + '%"></i></div>';
       else html += (S.phaseError ? '<div class="note err">' + esc(S.phaseError) + '</div>' : '') +
         '<p class="muted">Run the engine over their latest games to see their accuracy in the opening, middlegame and endgame.</p><button class="btn wide" id="sdeep">Analyse their last ' + Math.min(SCOUT_GAMES, n) + ' games</button>';
+      html += '<h2 class="with-face">' + coachFace() + 'Go through their games</h2><p class="muted">Open one and I’ll comment on every move, from ' + esc(S.name) + '’s side of the board.</p>' +
+        '<ul class="games" id="sgames">' + games.slice(0, SCOUT_LIST).map(gameRow).join("") + '</ul>';
     }
   }
   view.className = "view"; view.innerHTML = html;
@@ -6486,6 +6828,16 @@ function renderScout() {
   $("#sgo").onclick = function () { scoutLookup(input.value); };
   input.onkeydown = function (e) { if (e.key === "Enter") scoutLookup(input.value); };
   if ($("#sdeep")) $("#sdeep").onclick = scoutAnalyse;
+  if ($("#sgames")) $("#sgames").onclick = function (e) {
+    var b = e.target.closest("button"), g = b ? S.games.filter(function (x) { return x.id === b.dataset.id; })[0] : null;
+    if (g) openGuest(g, S.name);
+  };
+}
+// Open a game of the player you are scouting in the review. It is not added to your games and its analysis
+// is not saved. A game they played against you is already yours, and opens as your own game.
+function openGuest(g, name) {
+  if (!state.games.some(function (x) { return x.id === g.id; })) { g.guest = name; state.guest = g; }
+  openGame(g.id);
 }
 async function scoutLookup(raw) {
   var name = raw.trim().replace(/^@/, "");
@@ -6501,7 +6853,8 @@ async function scoutAnalyse() {
   var alive = function () { return state.scout === S && state.tab === "scout"; };
   for (var i = 0; i < todo.length && alive(); i++) {
     try {
-      reps.push(await analyseGame(todo[i], function (f) { S.progress = (i + f) / todo.length; var bar = $("#sbar"); if (bar) bar.style.width = S.progress * 100 + "%"; }, function () { return !alive(); }));
+      var one = await analyseGame(todo[i], function (f) { S.progress = (i + f) / todo.length; var bar = $("#sbar"); if (bar) bar.style.width = S.progress * 100 + "%"; }, function () { return !alive(); });
+      todo[i].rep = one; todo[i].a = summaryOf(one); reps.push(one);       // kept on the game, so opening it below needs no second analysis
     } catch (e) { if (!/too short/.test(e.message || "") && alive()) { S.phaseError = e.message || "Analysis failed."; break; } }
   }
   S.analysing = false;
@@ -6513,9 +6866,11 @@ async function scoutAnalyse() {
 }
 
 /* ---------- start ---------- */
-render();
-followLaunch();
+var cardPage = cardFromLink(location.hash);       // a picture opened from Telegram: show only that
+if (cardPage) renderCardPage(cardPage);
+else { render(); followLaunch(); }
 (async function () {
+  if (cardPage) return;
   var cloudUser = "";
   try { cloudUser = await cloud.pullSettings(); } catch (e) {}
   if (!state.user && cloudUser) return chooseUser(cloudUser);          // first run on this device: pick up the username from the cloud

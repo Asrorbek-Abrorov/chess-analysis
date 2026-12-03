@@ -138,6 +138,51 @@ async function main() {
     out.cards.push({ move: box.cardSvg(G, false), game: box.cardSvg(G, true), cls: k.ply ? box.moveClass(G.sans, G.report, k.ply - 1) : "" });
     box.state.user = ""; box.state.board = "maple"; box.state.fun = false;
   }
+  // ----- the coach on every move: in the review, on the analysis board, and in another player's game -----
+  out.says = (job.says || []).map(function (s) { return box.moveSays(s.fen, s.uci, s.o); });
+  out.coach = [];
+  for (var q = 0; q < (job.coach || []).length; q++) {
+    var cj = job.coach[q], cm = { id: "k" + q, pgn: cj.pgn, color: cj.color, ur: 0, or: 0, opp: cj.opp || "rival", opening: "", result: "win", end: 0 };
+    if (cj.guest) cm.guest = cj.guest;
+    var cr = box.replay(cj.pgn), CG = { meta: cm, report: cj.report === undefined ? await box.analyseGame(cm) : cj.report, sans: cr.sans, moves: cr.moves, fens: cr.fens, ply: 0 };
+    out.coach.push({ start: box.coachLine(CG, -1), lines: cr.sans.map(function (s, k) { return box.coachLine(CG, k); }),
+      says: cr.sans.map(function (s, k) { return box.saysOf(CG, k); }),
+      classes: CG.report ? cr.sans.map(function (s, k) { return box.moveClass(cr.sans, CG.report, k); }) : [],
+      notes: CG.report && cj.notes ? plain(box.coachNotes(CG)) : null });
+  }
+  out.board = (job.board || []).map(function (b) {       // the analysis board: play the moves, then ask about the last one
+    var ch = new box.Chess();
+    if (b.fen) ch.load(b.fen);
+    b.sans.forEach(function (s) { ch.move(s); });
+    var A = { t: { chess: ch }, said: b.said || {} };
+    return { text: box.analysisSays(A, ch.history({ verbose: true }), b.grade || ""), again: box.analysisSays(A, ch.history({ verbose: true }), b.grade || ""), fen: ch.fen(), n: ch.history().length };
+  });
+  out.guest = (function () {       // a game opened from Scout is found by its id, after your own games
+    var none = box.gameById("zz") === null;
+    box.state.guest = { id: "zz", guest: "someone" };
+    var found = box.gameById("zz"), res = [none, !!found && found.guest === "someone", box.gameById("yy") === null];
+    box.state.guest = null;
+    return res;
+  })();
+  // ----- the summary shown when a game is opened, and a share card carried in a link -----
+  out.intro = [];
+  for (var w = 0; w < (job.intro || []).length; w++) {
+    var ij = job.intro[w], im = { id: "i" + w, pgn: ij.pgn, color: ij.color, ur: 0, or: 0, opp: ij.opp || "rival", opening: "", result: ij.result, code: ij.code || "", end: 0 };
+    if (ij.guest) im.guest = ij.guest;
+    var ir = box.replay(ij.pgn), IG = { meta: im, report: ij.report === undefined ? await box.analyseGame(im) : ij.report, sans: ir.sans, moves: ir.moves, fens: ir.fens, ply: 0, busy: !!ij.busy, error: ij.error || "" };
+    out.intro.push({ result: plain(box.gameResult(IG)), counts: IG.report ? plain(box.moveCounts(IG)) : null, story: IG.report ? box.gameStory(IG) : null, html: box.introHtml(IG) });
+  }
+  out.cardLinks = [];
+  for (var u = 0; u < (job.cardLinks || []).length; u++) {
+    var lj = job.cardLinks[u], lm = { id: "l" + u, pgn: lj.pgn, color: lj.color, ur: 1500, or: 1500, opp: lj.opp, opening: lj.opening, result: lj.result, end: 1700000000 };
+    var lr = box.replay(lj.pgn), LG = { meta: lm, report: await box.analyseGame(lm), sans: lr.sans, moves: lr.moves, fens: lr.fens, ply: lj.ply };
+    box.state.user = lj.user || ""; box.state.board = lj.board || "maple";
+    var link = box.cardLink(LG, !!lj.whole), back = box.cardFromLink(link.slice(link.indexOf("#")));
+    out.cardLinks.push({ link: link, ok: !!back, whole: back && back.whole, board: back && back.look.board, ply: back && back.G.ply, sans: back && back.G.sans.join(" "),
+      same: !!back && box.cardSvg(back.G, back.whole) === box.cardSvg(LG, !!lj.whole) });
+    box.state.user = ""; box.state.board = "maple";
+  }
+  out.badLinks = (job.badLinks || []).map(function (h) { return box.cardFromLink(h) === null; });
   process.stdout.write(JSON.stringify(out));
 }
 main().catch(function (e) { console.error(e && e.stack || e); process.exit(1); });
