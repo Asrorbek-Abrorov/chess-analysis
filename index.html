@@ -4053,7 +4053,7 @@ try { tg && tg.BackButton && tg.BackButton.onClick(goBack); } catch (e) {}
 
 /* ---------- setup ---------- */
 function renderSetup(message) {
-  view.innerHTML =
+  view.className = "view"; view.innerHTML =
     '<h1>See where your games turn</h1>' +
     coachSay('Hi, I’m your coach. Enter your Chess.com username and I’ll load your recent games and go through each one with the Stockfish engine: where you blundered, what was better, and how you played the opening, middlegame and endgame.') +
     '<div class="field"><input type="text" id="name" placeholder="Chess.com username" autocapitalize="none" autocomplete="off" spellcheck="false" value="' + esc(state.user || launch.user) + '">' +
@@ -4095,7 +4095,7 @@ var GAMES_PER_PAGE = 60;
 function renderGames(message) {
   var list = state.games.filter(function (g) { return !state.filter || (g.family === state.filter.family && g.color === state.filter.color); });
   var shown = Math.max(GAMES_PER_PAGE, state.shown || 0);
-  view.innerHTML =
+  view.className = "view"; view.innerHTML =
     '<div class="toolbar"><h1>Your games</h1><button class="link" id="refresh">Refresh</button></div>' +
     (state.filter ? '<button class="chip" id="clear">' + esc(state.filter.family) + ' as ' + state.filter.color + ' ✕</button>' : '') +
     (message ? '<div class="note err">' + esc(message) + '</div>' : '') +

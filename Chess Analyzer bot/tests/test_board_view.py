@@ -278,3 +278,13 @@ def test_the_move_card_shows_the_move_and_the_game_card_the_final_position(cards
     assert second["cls"] == "mate" and "4. Qxf7#" in second["move"] and "LIGHTS OUT" in second["move"] and "Checkmate" in second["move"]
     # at the start of a game there is no move to show: both cards are the whole game
     assert third["cls"] == "" and "callout" not in third["move"]
+
+
+def test_a_screen_without_a_board_does_not_keep_the_board_layout():
+    # A board screen marks the page "split": on a computer that leaves room on the left for the board.
+    # Every other screen has to take the mark off again, or it is drawn squeezed into the right-hand side.
+    src = page()
+    fills = [m.start() for m in re.finditer(r"view\.innerHTML\s*=", src)]
+    assert len(fills) >= 10
+    for at in fills:
+        assert 'view.className = "view";' in src[at - 60:at], src[at:at + 80]
