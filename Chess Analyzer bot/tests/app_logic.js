@@ -206,12 +206,13 @@ async function main() {
       if (s.raw) return box.friendOn(who, s.raw, t);          // something a stranger might send
       if (s.hello) return box.friendOn(H, { t: "hello", name: s.hello, k: s.k }, t);
       if (s.resync) { G.send({ t: "hello", name: G.names.me, k: G.key }); return ""; }      // the guest's connection came back
+      if (s.pre) { who.pre = s.pre; return ""; }             // a move set in advance, as the board would set it
       if (s.drop) { [H, G].forEach(function (F) { box.friendBank(F, t); F.away = t; }); return ""; }      // the connection is lost, for both
       if (s.back) { box.friendOn(G, box.friendState(H, t), t); return ""; }      // the host says how the game stands, as after a reconnect it would
       box.friendDo(who, s["do"], t); return "";
     });
     var show = function (F) {
-      return { color: F.color, status: F.status, result: F.result, how: F.how, moves: F.t.chess.history(), offer: F.offer, again: F.again, n: F.n, them: F.names.them, error: F.error, away: !!F.away,
+      return { color: F.color, status: F.status, result: F.result, how: F.how, moves: F.t.chess.history(), offer: F.offer, again: F.again, n: F.n, them: F.names.them, error: F.error, away: !!F.away, pre: F.pre,
         clock: F.clock, left: { w: box.friendLeft(F, "w", t), b: box.friendLeft(F, "b", t) } };
     };
     return { host: show(H), guest: show(G), log: log, oks: oks };

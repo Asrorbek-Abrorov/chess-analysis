@@ -14,12 +14,15 @@
      resign, flag (my time ran out), claim (yours ran out), draw {a: offer | yes | no, n: the moves made}, rematch,
      gone (you were away so long that I claimed the game), full and moved (the seat is taken; it went to another tab)
    Everything received is treated as coming from a stranger: it is checked before it is used.
+   A player may set the next move while the friend is thinking (a premove): it is played the moment the friend's move
+   arrives, if it is still a legal move then, and forgotten if not.
    While the two are not connected the clocks stand still; a player whose friend stays away a minute may claim the game.
    The game lasts as long as the page: it is kept in this tab's session storage, so a reload returns to it. */
 var PEER_SCRIPT = { src: "https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js", hash: "sha256-dgTYwxvsTxNLDRXC2AsdCV6hivAFNU9DnxQpH817QWg=" };
 var FRIEND_TIMES = [[0, "No clock"], [3, "3 min"], [5, "5 min"], [10, "10 min"], [15, "15 min"], [30, "30 min"]];
 var FRIEND_KEPT = "ca-friend";            // this tab's game, in session storage
 var FRIEND_SEAT = "ca-friend-seat";       // the guest's key to its seat in the last game joined, in local storage
+var FRIEND_PRE = "rgba(47,111,143,.62)";     // the colour of the squares of a move set in advance
 var FRIEND_WAIT = 60000;                  // a friend who has been gone this long may be counted out
 var FRIEND_LEFT = "because the other player left";
 // every way a game ends; the reason the other side gives is one of these, or it is not believed
@@ -43,6 +46,7 @@ function friendGame(role, id, color, min) {
     names: { me: friendName(state.user), them: "" }, key: "",
     status: role === "host" ? "waiting" : "joining",              // waiting | joining | playing | over
     result: "", how: "", last: null, offer: "", again: "", sure: false, leaving: false, error: "", saved: 0,
+    pre: null, preT: null,                                        // the move set in advance {from, to, promotion}, and the board it is chosen on
     offerAt: -1, declinedAt: -1,                                  // the draw talk: the move counts at which I offered, and at which I said no
     away: 0, wasAway: 0, claimable: false, sent: "",              // away: since when the two are not connected (0: they are)
     peer: null, conn: null, dialing: null, tries: 0, ready: false, gone: false, send: function () {} };
@@ -141,7 +145,7 @@ function friendLoad(F, m, now) {
   F.names.them = friendName(m.name);
   F.t = { chess: c, sel: null }; F.last = friendLastOf(c);
   F.clock = { w: cw, b: cb }; F.since = now; F.away = 0; F.wasAway = wasAway; F.claimable = false;
-  F.offer = ""; F.sure = false; F.leaving = false; F.error = "";
+  F.offer = ""; F.sure = false; F.leaving = false; F.error = ""; F.pre = null;
   if (F.status === "playing" && !friendCheckOver(F) && over) {
     F.status = "over"; F.result = over.r; F.how = over.how; F.again = "";
   }
@@ -150,7 +154,7 @@ function friendLoad(F, m, now) {
 function friendEnd(F, result, how) {
   if (F.status === "over") return;
   friendBank(F, Date.now());
-  F.status = "over"; F.result = result; F.how = how; F.offer = ""; F.again = ""; F.sure = false; F.leaving = false; F.t.sel = null;
+  F.status = "over"; F.result = result; F.how = how; F.offer = ""; F.again = ""; F.sure = false; F.leaving = false; F.t.sel = null; F.pre = null;
   if (state.friend === F) sfx(result === "win" ? "done" : result === "loss" ? "wrong" : "right");
 }
 function friendCheckOver(F) {               // has the position on the board ended the game?
@@ -170,7 +174,7 @@ function friendRematch(F, now) {            // the host starts the next game, wi
   F.n++; F.color = F.color === "white" ? "black" : "white"; F.t = { chess: new Chess(), sel: null };
   F.clock = { w: F.min * 60000, b: F.min * 60000 }; F.since = now;
   F.status = "playing"; F.result = ""; F.how = ""; F.last = null; F.offer = ""; F.again = ""; F.sure = false; F.leaving = false; F.saved = 0;
-  F.offerAt = -1; F.declinedAt = -1; F.sent = "";
+  F.offerAt = -1; F.declinedAt = -1; F.sent = ""; F.pre = null;
   F.send(friendState(F, now));
   if (state.friend === F) sfx("start");
 }
@@ -180,11 +184,21 @@ function friendMove(F, move, now) {
   now = now || Date.now();
   var c = F.t.chess, side = c.turn(), left = Math.max(0, friendLeft(F, side, now)), m = c.move(move);
   if (!m) return null;
-  F.clock[side] = left; F.since = now; F.last = m; F.t.sel = null; F.sure = false; F.leaving = false; F.wasAway = 0;
+  F.clock[side] = left; F.since = now; F.last = m; F.t.sel = null; F.sure = false; F.leaving = false; F.wasAway = 0; F.pre = null;
   F.offer = "";                                       // a move ends any talk of a draw in the position before it
   F.send({ t: "move", n: c.history().length, san: m.san, left: left });
   friendCheckOver(F);
   return m;
+}
+// The board as it would be if it were my move now: the next move is chosen on it while the friend is thinking.
+function friendAhead(F) {
+  var fen = F.t.chess.fen();
+  if (!F.preT || F.preT.fen !== fen) {
+    var p = fen.split(" "), c = new Chess();
+    p[1] = F.color === "white" ? "w" : "b"; p[3] = "-";
+    F.preT = c.load(p.join(" ")) ? { chess: c, sel: null, fen: fen } : null;
+  }
+  return F.preT;
 }
 // What a player does with the buttons under the board: offer | yes | no (a draw), resign, rematch, claim (the friend has left).
 function friendDo(F, what, now) {
@@ -243,6 +257,8 @@ function friendOn(F, m, now) {
     F.since = now; F.last = mv; F.t.sel = null; F.sure = false; F.leaving = false; F.wasAway = 0;
     F.offer = "";
     friendCheckOver(F);
+    var pre = F.pre; F.pre = null;
+    if (pre && F.status === "playing") friendMove(F, pre, now);      // the move set in advance is played at once, if it still can be
     return "move";
   }
   if (F.status === "playing") {
@@ -556,8 +572,9 @@ function renderFriendGame(F) {
   var claim = live && !up && !!F.away && now - F.away >= FRIEND_WAIT;
   if (F.last) o.tints[F.last.from] = o.tints[F.last.to] = TINT.last;
   if (F.last && c.in_checkmate()) { o.badge = { sq: F.last.to, kind: "mate" }; o.callout = { sq: F.last.to, kind: "mate", text: calloutText("mate") }; }
-  var can = live && mine && up;
-  if (can) o = tapMarks(F.t, o);
+  var can = live && mine && up, ahead = live && !mine && up ? friendAhead(F) : null;
+  if (F.pre && ahead) o.tints[F.pre.from] = o.tints[F.pre.to] = FRIEND_PRE;
+  if (can || ahead) o = tapMarks(F.t, o);
   if (!live) {
     verdict = '<div class="verdict ' + { win: "good", loss: "bad", draw: "meh" }[F.result] + '">' + { win: "You won", loss: "You lost", draw: "Draw" }[F.result] + '</div>';
     say = esc({ win: "You won ", loss: Them + " won ", draw: "A draw: " }[F.result] + F.how + ".") +
@@ -570,7 +587,8 @@ function renderFriendGame(F) {
       (F.min ? " The clocks are stopped." : "") + (claim ? " They have been away for a while: you can claim the win." : "");
     else if (F.offer === "theirs") say = esc(Them) + " offers a draw.";
     else if (mine) say = (F.last ? esc(Them) + " played <b>" + esc(F.last.san) + "</b>." + (c.in_check() ? " Check." : "") + " Your move." : "You have White, so the first move is yours.") + (F.offer === "mine" ? " Your draw offer stands." : "");
-    else say = "Waiting for " + esc(them) + " to move." + (F.offer === "mine" ? " Your draw offer stands." : "");
+    else say = "Waiting for " + esc(them) + " to move." + (F.offer === "mine" ? " Your draw offer stands." : "") +
+      (F.pre ? ' Your next move is set. <button class="link" id="fpre">Cancel it</button>' : '');
     btns = '<div class="btn-row">' + (claim ? '<button class="btn" id="fclaim">Claim the win</button>' : '') +
       (F.offer === "theirs" ? '<button class="btn" id="fyes">Accept the draw</button><button class="btn quiet" id="fno">Decline</button>'
       : '<button class="btn quiet" id="fdraw"' + (up && F.offer !== "mine" && n >= 2 ? "" : " disabled") + '>' + (F.offer === "mine" ? "Draw offered" : "Offer a draw") + '</button>') +
@@ -616,6 +634,9 @@ function renderFriendGame(F) {
   if ($("#fyes")) $("#fyes").onclick = function () { if (Date.now() - (F.offerShown || 0) < 600) return; friendDo(F, "yes"); friendDraw(F); };      // the offer has only just appeared under the finger
   if ($("#fno")) $("#fno").onclick = function () { friendDo(F, "no"); friendDraw(F); };
   if ($("#fresign")) $("#fresign").onclick = function () { if (!F.sure) return friendArm(F, "sure"); if (quick()) return; friendDo(F, "resign"); friendDraw(F); };
+  var unset = function (e) { if (!F.pre) return; if (e && e.preventDefault) e.preventDefault(); F.pre = null; friendDraw(F); };
+  if ($("#fpre")) $("#fpre").onclick = unset;
+  if ($("#bw")) $("#bw").oncontextmenu = F.pre ? unset : null;        // the right mouse button on the board takes the set move back
   if ($("#fclaim")) $("#fclaim").onclick = function () { friendDo(F, "claim"); friendDraw(F); };
   if ($("#fre")) $("#fre").onclick = function () { friendDo(F, "rematch"); friendDraw(F); };
   if ($("#frev")) $("#frev").onclick = function () { friendReview(F); };
@@ -625,5 +646,10 @@ function renderFriendGame(F) {
     if (!m) return;
     moveSound(m.san); friendDraw(F);
     if (F.status === "over" && F.result === "win" && F.last) burst(F.last.to, flip);
+  }); else if (ahead) bindBoard(ahead, flip, function (move) {        // not my move yet: the move is kept for when it is
+    var pre = { from: move.from, to: move.to, promotion: move.promotion };
+    if (friendMine(F)) { var now = friendMove(F, pre); if (now) moveSound(now.san); }      // their move arrived while the piece was in the air
+    else { F.pre = pre; haptic("pick"); }
+    friendDraw(F);
   }); else unbindBoard();
 }
