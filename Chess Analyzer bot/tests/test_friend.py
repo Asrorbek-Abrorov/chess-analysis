@@ -221,3 +221,18 @@ def test_an_ending_the_host_did_not_hear_is_said_again():
     steps = turns(["e4", "e5"]) + [{"by": "guest", "do": "resign"}, {"back": True}]
     got = play(color="white", min=0, cut=[5], steps=steps)
     assert got["guest"]["result"] == "loss" and (got["host"]["status"], got["host"]["result"], got["host"]["how"]) == ("over", "win", "by resignation")
+
+
+def test_a_move_set_in_advance_is_played_when_the_friends_move_arrives():
+    start = turns(["e4", "e5"])
+    got = play(color="white", min=3, steps=start + [{"by": "guest", "pre": {"from": "b8", "to": "c6"}}, {"by": "host", "move": "Nf3", "wait": 9000}])
+    assert got["host"]["moves"] == got["guest"]["moves"] == ["e4", "e5", "Nf3", "Nc6"]
+    assert got["guest"]["pre"] is None and got["guest"]["clock"]["b"] == 180000          # it cost no time
+    # a move that is no longer possible is forgotten, and the game waits for the player
+    gone = play(color="white", min=0, steps=start + [{"by": "guest", "pre": {"from": "a8", "to": "a5"}}, {"by": "host", "move": "Nf3"}])
+    assert gone["guest"]["moves"] == ["e4", "e5", "Nf3"] and gone["guest"]["pre"] is None and gone["guest"]["status"] == "playing"
+    # the player's own move, or the end of the game, takes it back
+    own = play(color="white", min=0, steps=turns(["e4"]) + [{"by": "guest", "pre": {"from": "b8", "to": "c6"}}, {"by": "guest", "move": "e5"}])
+    assert own["guest"]["pre"] is None
+    over = play(color="white", min=0, steps=start + [{"by": "guest", "pre": {"from": "b8", "to": "c6"}}, {"by": "host", "do": "resign"}])
+    assert over["guest"]["pre"] is None and over["guest"]["result"] == "win"
