@@ -188,6 +188,34 @@ async function main() {
     box.state.user = ""; box.state.board = "maple";
   }
   out.badLinks = (job.badLinks || []).map(function (h) { return box.cardFromLink(h) === null; });
+  // A game with a friend: a host and a guest, each with its own copy of the game, joined by a wire that carries
+  // what one sends to the other (j.cut: the numbers of the messages that get lost on the way).
+  out.friendBare = (job.friendBare || []).map(function (fen) { var c = new box.Chess(fen); return [box.friendBare(c, "w"), box.friendBare(c, "b")]; });
+  out.friend = (job.friend || []).map(function (j) {
+    var id = "abcdefghij0123456789", H = box.friendGame("host", id, j.color, j.min), G = box.friendGame("guest", id, "black", 0), t = 1000, log = [];
+    G.key = "seat-1"; G.names.me = j.guest || "";
+    var wire = function (from, to) {
+      from.send = function (m) { m = JSON.parse(JSON.stringify(m)); log.push(m.t); if ((j.cut || []).indexOf(log.length) < 0) box.friendOn(to, m, t); };
+    };
+    wire(H, G); wire(G, H);
+    G.send({ t: "hello", name: G.names.me, k: G.key });
+    var oks = (j.steps || []).map(function (s) {
+      t += s.wait === undefined ? 1000 : s.wait;
+      var who = s.by === "host" ? H : G;
+      if (s.move) return !!box.friendMove(who, s.move, t);
+      if (s.raw) return box.friendOn(who, s.raw, t);          // something a stranger might send
+      if (s.hello) return box.friendOn(H, { t: "hello", name: s.hello, k: s.k }, t);
+      if (s.resync) { G.send({ t: "hello", name: G.names.me, k: G.key }); return ""; }      // the guest's connection came back
+      if (s.drop) { [H, G].forEach(function (F) { box.friendBank(F, t); F.away = t; }); return ""; }      // the connection is lost, for both
+      if (s.back) { box.friendOn(G, box.friendState(H, t), t); return ""; }      // the host says how the game stands, as after a reconnect it would
+      box.friendDo(who, s["do"], t); return "";
+    });
+    var show = function (F) {
+      return { color: F.color, status: F.status, result: F.result, how: F.how, moves: F.t.chess.history(), offer: F.offer, again: F.again, n: F.n, them: F.names.them, error: F.error, away: !!F.away,
+        clock: F.clock, left: { w: box.friendLeft(F, "w", t), b: box.friendLeft(F, "b", t) } };
+    };
+    return { host: show(H), guest: show(G), log: log, oks: oks };
+  });
   process.stdout.write(JSON.stringify(out));
 }
 main().catch(function (e) { console.error(e && e.stack || e); process.exit(1); });

@@ -75,8 +75,8 @@ function renderHome() {
       todo("train", "train", "Your blunders", q.due.length || q.fresh.length ? q.due.length + " to repeat · " + q.fresh.length + " new" : "Analyse a game to get positions", "blunders") +
       todo("openings", "openings", "Your openings", "How each one scores for you") +
       todo("analysis", "analysis", "Analysis board", "Set up any position with the engine") + '</div></section>' +
-    '<section class="ui-card"><div class="home-h"><h2>Coming up</h2></div><div class="home-todo">' +
-      soon("friends", "Play a friend", "Send a link, play in the browser") + soon("learn", "Lessons", "Short lessons with the coach") + '</div></section></div></div>';
+    '<section class="ui-card"><div class="home-h"><h2>Play</h2></div><div class="home-todo">' +
+      todo("play", "play", "Play a friend", "Send a link, play in the browser") + soon("learn", "Lessons", "Short lessons with the coach") + '</div></section></div></div>';
   Array.prototype.forEach.call(view.querySelectorAll("a[data-t]"), function (a) { a.onclick = function () { state.trainTab = a.dataset.t; }; });      // a tile that leads to one tab of Train
   var open = function (ply) { if (last) openGame(last.id, ply); };
   if ($("#home-open")) $("#home-open").onclick = function () { open(); };

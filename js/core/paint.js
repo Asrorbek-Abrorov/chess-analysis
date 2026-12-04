@@ -8,7 +8,7 @@
      key:   names the screen; with another key everything is built again. The same key must always
             come with the same list of parts.
    Returns true when the screen was built from nothing. */
-var SPOKEN_PARTS = { gsay: 1, gcoach: 1 };      // what the coach says in a review: a screen reader reads it when it changes
+var SPOKEN_PARTS = { gsay: 1, gcoach: 1, ffeed: 1 };      // what the coach says in a review: a screen reader reads it when it changes
 var painted = { key: "", html: {}, top: "", bot: "" };
 function partHtml(key, p) {
   if (p.stage) {

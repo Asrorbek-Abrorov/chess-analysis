@@ -46,10 +46,10 @@ body.ui .tabs{display:none!important}
   body.ui.full #app{padding-bottom:0}
   body.ui.full:not(.ui-anon) #app{padding-top:0}
 }
-/* a low window: the rail closes up so all eight sections fit without scrolling */
-@media (min-width:900px) and (max-height:780px){
+/* a low window: the rail closes up so all nine sections fit without scrolling */
+@media (min-width:900px) and (max-height:860px){
   .rail{padding:10px 0;gap:2px;scrollbar-width:thin}
   .rail a.it{padding:4px 0;gap:2px}
-  .rail a.it i{height:32px}
+  .rail a.it i{height:30px}
   .rail-foot{padding-top:6px}
 }

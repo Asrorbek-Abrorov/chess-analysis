@@ -41,6 +41,7 @@ function render() {
   try { if (tg && tg.BackButton) { full ? tg.BackButton.show() : tg.BackButton.hide(); } } catch (e) {}
   view.onclick = null;
   markShell();
+  if (state.tab === "play" && !state.game && !state.train) return renderFriend();      // a friend who was sent a link needs no username
   if (!state.user && !(state.train && state.train.mode === "analysis")) return renderSetup();
   if (state.game) return renderGame();
   if (state.train) return renderTrain();        // trainers and the analysis board take the whole screen

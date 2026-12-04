@@ -1,7 +1,7 @@
 /* The script files this site is made of, in the order they must run.
    js/site.js loads them into the page; the tests (Chess Analyzer bot/tests) read this same list.
    The names start from the js/ folder. Keep each one in "double quotes" on its own line. */
-var SITE_VERSION = "470708734c";      // written by tools/stamp.py: run it after changing any file under css/ or js/
+var SITE_VERSION = "4e2e40cdf4";      // written by tools/stamp.py: run it after changing any file under css/ or js/
 var SITE_FILES = [
   "vendor/chess.js",
   "core/settings.js",
@@ -49,6 +49,7 @@ var SITE_FILES = [
   "pages/train-courses.js",
   "pages/train-streak.js",
   "pages/play.js",
+  "pages/friend.js",
   "pages/analysis-board.js",
   "pages/openings.js",
   "pages/stats.js",

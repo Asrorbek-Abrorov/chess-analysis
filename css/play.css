@@ -1,0 +1,34 @@
+/* Play a friend (play/): the screens before the game, and what its board screen needs beyond review.css.
+   The page is drawn by js/pages/friend.js. */
+:root[data-page="play"] .view{font-family:var(--font-ui);font-weight:600}
+:root[data-page="play"] .view.friend{font-size:16px;line-height:1.5;max-width:760px}
+:root[data-page="play"] .view h1{font:900 30px/1.15 var(--font-ui);letter-spacing:-.02em;margin:4px 0 6px}
+:root[data-page="play"] .view h2{font:900 20px/1.2 var(--font-ui);letter-spacing:-.01em;margin:0 0 8px}
+:root[data-page="play"] .view p{margin:8px 0}
+:root[data-page="play"] .view .muted{color:var(--ink2)}
+:root[data-page="play"] .view .small{font-size:14px;font-weight:700}
+:root[data-page="play"] .view a.link{color:var(--link);font-weight:800;text-decoration:underline;text-underline-offset:3px}
+:root[data-page="play"] .fr-card{padding:20px;margin:16px 0}
+:root[data-page="play"] .fr-card .btn{margin-top:6px}
+:root[data-page="play"] .fr-card .btn.wide{margin-top:10px}
+:root[data-page="play"] .fr-card .field .btn{margin-top:0}
+:root[data-page="play"] .fr-label{font-size:14px;font-weight:800;color:var(--ink2);margin:12px 0 0}
+:root[data-page="play"] .field{max-width:none}
+:root[data-page="play"] .field input{flex:1 1 220px;min-width:0;text-overflow:ellipsis}
+:root[data-page="play"] .fr-status{display:flex;gap:12px;align-items:center;font-weight:700;margin:16px 0}
+:root[data-page="play"] .fr-say{font-size:16px;font-weight:700;margin:8px 0 0}
+:root[data-page="play"] .fr-say b{font-weight:900}
+/* the head of the game: the way out may ask a question, and the line under the title is a sentence */
+:root[data-page="play"] .g-head .back{max-width:46vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+:root[data-page="play"] .g-head .who,:root[data-page="play"] .g-head .small{white-space:normal;overflow:visible;text-overflow:clip}
+@media (min-width:900px){
+  :root[data-page="play"] .view h1{font-size:34px}
+  :root[data-page="play"] .g-head .who{font-size:24px}
+  :root[data-page="play"] .view.split>.stage{border-radius:var(--r2)}
+  :root[data-page="play"] .fr-card .btn.wide{width:auto;min-width:320px}
+  /* the board is as tall as the window allows, and never so wide that the panel beside it is squeezed */
+  :root[data-page="play"] .view.split.has-hud{--bw:max(340px,min(720px,calc(100vh - 236px),calc(100vw - 600px)))}
+}
+@media (max-width:899px){
+  :root[data-page="play"] .g-head .back{max-width:42vw}
+}

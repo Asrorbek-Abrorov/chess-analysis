@@ -23,16 +23,17 @@ var UI_ICONS = {
   more: '<circle cx="5" cy="12" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/><circle cx="19" cy="12" r="1.4" fill="currentColor"/>',
   trophy: '<path d="M8 4h8v5a4 4 0 0 1-8 0zM8 6H5c0 3 1.2 4.5 3.2 5M16 6h3c0 3-1.2 4.5-3.2 5M12 13v4M8.5 20h7M10 17h4"/>',
   settings: '<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v2.6M12 18.6v2.6M2.8 12h2.6M18.6 12h2.6M5.5 5.5l1.8 1.8M16.7 16.7l1.8 1.8M5.5 18.5l1.8-1.8M16.7 7.3l1.8-1.8"/><circle cx="12" cy="12" r="6.6"/>',
+  play: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19.5c.8-3.6 3.2-5 6-5s5.2 1.4 6 5M16 5.2a3.2 3.2 0 0 1 0 5.8M18 14.8c1.7.6 2.7 2.2 3.1 4.7"/>',
   zap: '<path d="M13 3L5 13.5h6L10 21l8.5-11H12.5z"/>'
 };
 function uiIcon(name, size) {
   return '<svg class="ui-ic" width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + UI_ICONS[name] + '</svg>';
 }
 // The sections, in the order of the rail: [name, label]. The name is also the folder of its page and its icon.
-var SECTIONS = [["home", "Home"], ["games", "Games"], ["analysis", "Analysis"], ["train", "Train"], ["openings", "Openings"], ["stats", "Stats"], ["scout", "Scout"], ["settings", "Settings"]];
+var SECTIONS = [["home", "Home"], ["games", "Games"], ["play", "Play"], ["analysis", "Analysis"], ["train", "Train"], ["openings", "Openings"], ["stats", "Stats"], ["scout", "Scout"], ["settings", "Settings"]];
 var PHONE_TABS = ["home", "games", "train", "stats"];                     // the rest are under "More" on a phone
 // The analysis board is not a tab of its own: leaving it lands on the home page. A game under review (review/) belongs to the games.
-var PAGE_TAB = { home: "home", games: "games", train: "train", openings: "openings", stats: "stats", scout: "scout", settings: "settings", analysis: "home", review: "games" };
+var PAGE_TAB = { home: "home", games: "games", play: "play", train: "train", openings: "openings", stats: "stats", scout: "scout", settings: "settings", analysis: "home", review: "games" };
 var SITE_HOME = window.SITE_ROOT || "";
 var shellOn = false;
 
@@ -110,6 +111,8 @@ function trainAtStart() {                 // the page was opened at a course's a
   noPush = true;
   try { render(); } finally { noPush = false; }
 }
+// Play a friend: play/?j=<the game> is the link the friend opens, and the address of the game while it lasts.
+function friendOfAddress() { try { var j = new URLSearchParams(location.search).get("j") || ""; return /^[a-z0-9]{16,40}$/.test(j) ? j : ""; } catch (e) { return ""; } }
 // Openings and Scout: openings/?c=black is the Black side, scout/?u=<name> the player looked up.
 function scoutOfAddress() { try { var u = new URLSearchParams(location.search).get("u") || ""; return /^[A-Za-z0-9_-]{3,30}$/.test(u) ? u : ""; } catch (e) { return ""; } }
 function colorOfAddress() { try { return new URLSearchParams(location.search).get("c") === "black" ? "black" : "white"; } catch (e) { return "white"; } }
@@ -123,7 +126,7 @@ function scoutAtStart() {                 // the page was opened at a player's a
 // The whole address of the screen as it is now. What else the address carries (a link from Telegram, say) is kept.
 function addressNow() {
   var now = sectionNow(), q = new URLSearchParams(location.search), G = state.game, A = state.train;
-  q.delete("g"); q.delete("m"); q.delete("fen"); q.delete("flip"); q.delete("t"); q.delete("course"); q.delete("c"); q.delete("u");      // a position in the address was read when the page was opened
+  q.delete("g"); q.delete("m"); q.delete("fen"); q.delete("flip"); q.delete("t"); q.delete("course"); q.delete("c"); q.delete("u"); q.delete("j");      // a position in the address was read when the page was opened
   if (launch.used) ["startapp", "tgWebAppStartParam"].forEach(function (k) { q.delete(k); });      // a link from Telegram that has been followed
   var R = now === "train" && A && A.returnGame ? gameById(A.returnGame.id) : null;
   if (R && !R.guest) {                     // playing on from a game: the address stays the game's, so a reload returns to it
@@ -139,6 +142,7 @@ function addressNow() {
     else if (state.trainTab && state.trainTab !== "courses" && TRAIN_TABS.indexOf(state.trainTab) > 0) q.set("t", state.trainTab);
   }
   if (now === "openings" && state.openColor === "black") q.set("c", "black");
+  if (now === "play") { var J = friendAtLoad || (state.friend ? state.friend.id : ""); if (J) q.set("j", J); }      // the game being played, or the one about to be joined
   if (now === "scout") {
     var S = state.scout;
     if (S && (S.games || S.loading || S.failed) && /^[A-Za-z0-9_-]{3,30}$/.test(S.name || "")) q.set("u", S.name);
@@ -229,7 +233,7 @@ function goSection(name, push, sub) {
   if (!PAGE_TAB[name]) name = "home";
   sub = subOk(name, sub);
   var pushed = false;
-  if (push) { pendingGame = null; trainAtLoad.course = ""; scoutAtLoad = ""; }            // you went somewhere yourself
+  if (push) { pendingGame = null; trainAtLoad.course = ""; scoutAtLoad = ""; friendAtLoad = ""; }            // you went somewhere yourself
   if (push && name === "train" && sectionNow() === "train" && trainDepth() > 0 && entryUp()) {      // Train, pressed inside a course or trainer: back to the list through the history
     try { history.go(-(history.state.n || 1)); return; } catch (e) {}
   }
@@ -265,6 +269,7 @@ function goSection(name, push, sub) {
     return;
   }
   if (name === "openings" && !push) state.openColor = colorOfAddress();      // reached with Back or Forward
+  if (name === "play" && !push) friendAtLoad = friendOfAddress();            // and a game with a friend: the address names it
   var who = name === "scout" && !push && state.user ? scoutOfAddress() : "";      // and Scout: the player the address names, unless already on screen
   if (who && state.scout && String(state.scout.name || "").toLowerCase() === who.toLowerCase()) who = "";
   if (who) state.scout = null;
@@ -306,6 +311,7 @@ try {
 
 var gameAtLoad = gameOfAddress();    // the game the address named when the page was opened: the first screen drawn changes the address
 var scoutAtLoad = scoutOfAddress();   // and about Scout
+var friendAtLoad = friendOfAddress(); // and the game with a friend it named: joined when the Play page is drawn
 var trainAtLoad = trainOfAddress();   // and what it said about Train
 var pageAtLoad = pageNow();          // the section this page was opened on; the name on <html> follows the screen from here on
 (function () {
@@ -362,7 +368,8 @@ var pageAtLoad = pageNow();          // the section this page was opened on; the
     window.addEventListener("popstate", function () {
       if (!drawnOnce) return;             // the page is still loading: the first screen is drawn from the address anyway
       var name = sectionOfAddress(), sub = subOfAddress();
-      if (name === sectionNow() && sub === subNow() && name !== "review" && name !== "train") return;      // only the part after # changed: the screen stays
+      if (name === "play" && sectionNow() === "play" && friendOfAddress() === (state.friend ? state.friend.id : "")) return;      // the same game, or none: the screen stays
+      if (name === sectionNow() && sub === subNow() && name !== "review" && name !== "train" && name !== "play") return;      // only the part after # changed: the screen stays
       goSection(name, false, sub);
     });
   } catch (e) { try { console.warn("The site's frame could not be drawn", e); } catch (x) {} }

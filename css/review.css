@@ -1,106 +1,114 @@
 /* A game under review (review/), the summary window shown when it is opened, and the analysis board (analysis/).
+   The trainers (train/) and a game with a friend (play/) share the head, the board, the buttons and the moves.
    The screen is still drawn by js/pages/game.js and js/pages/summary.js with the names they always used;
    this file gives those parts the new look, and on a computer puts them in the new order.
    Every rule starts from the page's name on <html>, so no other screen is touched. */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split{font-family:var(--font-ui);font-weight:600}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .view.split{font-family:var(--font-ui);font-weight:600}
 
 /* ---------- the head: back, who played, the result, share ---------- */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head{align-items:center;gap:12px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head>div:first-child{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center;min-width:0}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .back{grid-row:1/span 2;height:44px;padding:0 16px 0 12px;border-radius:22px;background:var(--s2);color:var(--ink);font-weight:800;transition:background .15s}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .back:hover{background:var(--s3)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .who{font:900 20px/1.2 var(--font-ui);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .small{font-weight:700;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-tools{margin:0;gap:10px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .badge{font-size:13.5px;font-weight:900;padding:5px 12px;background:var(--s3);color:var(--ink2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .badge.win{background:color-mix(in srgb,var(--good) 20%,transparent);color:color-mix(in srgb,var(--good) 70%,var(--ink))}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .badge.loss{background:color-mix(in srgb,var(--bad) 20%,transparent);color:color-mix(in srgb,var(--bad) 70%,var(--ink))}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .icon-btn{width:44px;height:44px;border-radius:50%;border:0;background:var(--s2);color:var(--ink)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .icon-btn:hover{background:var(--s3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-head{align-items:center;gap:12px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-head>div:first-child{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center;min-width:0}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-head .back{grid-row:1/span 2;height:44px;padding:0 16px 0 12px;border-radius:22px;background:var(--s2);color:var(--ink);font-weight:800;transition:background .15s}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-head .back:hover{background:var(--s3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-head .who{font:900 20px/1.2 var(--font-ui);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-head .small{font-weight:700;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-tools{margin:0;gap:10px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .badge{font-size:13.5px;font-weight:900;padding:5px 12px;background:var(--s3);color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .badge.win{background:color-mix(in srgb,var(--good) 20%,transparent);color:color-mix(in srgb,var(--good) 70%,var(--ink))}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .badge.loss{background:color-mix(in srgb,var(--bad) 20%,transparent);color:color-mix(in srgb,var(--bad) 70%,var(--ink))}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .icon-btn{width:44px;height:44px;border-radius:50%;border:0;background:var(--s2);color:var(--ink)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .icon-btn:hover{background:var(--s3)}
 
 /* ---------- the board and the players' bars ---------- */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud{background:var(--s1);font-weight:700;min-height:44px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-name{font-weight:900}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-elo{color:var(--ink3)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-dot{border-radius:50%;border:2px solid var(--ink2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-clock{font:800 14.5px var(--font-ui);border:0;border-radius:10px;padding:4px 10px;background:var(--s2);color:var(--ink2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-clock.on{background:var(--ink);color:var(--bg)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .hud{background:var(--s1);font-weight:700;min-height:44px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .hud-name{font-weight:900}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .hud-elo{color:var(--ink3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .hud-dot{border-radius:50%;border:2px solid var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .hud-clock{font:800 14.5px var(--font-ui);border:0;border-radius:10px;padding:4px 10px;background:var(--s2);color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .hud-clock.on{background:var(--ink);color:var(--bg)}
 
 /* ---------- the move and the coach ---------- */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .cap-head .mv{font:900 22px/1.2 var(--font-ui);letter-spacing:-.01em}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .caption .mv .tag{font:800 13px var(--font-ui);padding:3px 10px;vertical-align:4px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .clock{font:700 13.5px var(--font-ui);color:var(--ink2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .gsay .say{overflow-y:auto}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .cap-body .why{font-size:15px;font-weight:700;color:var(--ink2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .cap-body .why b{font-family:var(--font-ui);font-size:inherit;font-weight:900;color:var(--ink)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .feedback .verdict{font:900 22px/1.2 var(--font-ui)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .link{color:var(--link);font-weight:800}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .cap-head .mv{font:900 22px/1.2 var(--font-ui);letter-spacing:-.01em}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .caption .mv .tag{font:800 13px var(--font-ui);padding:3px 10px;vertical-align:4px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .clock{font:700 13.5px var(--font-ui);color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .gsay .say{overflow-y:auto}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .cap-body .why{font-size:15px;font-weight:700;color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .cap-body .why b{font-family:var(--font-ui);font-size:inherit;font-weight:900;color:var(--ink)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .feedback .verdict{font:900 22px/1.2 var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .link{color:var(--link);font-weight:800}
 
 /* ---------- buttons ---------- */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .btn-row{gap:12px;margin-top:12px;padding-bottom:4px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .ask{gap:8px;margin:4px 0 12px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .ask button{min-height:40px;padding:0 16px;border:0;border-radius:20px;font-size:14.5px;font-weight:800;background:var(--s1);color:var(--ink);box-shadow:inset 0 0 0 2px var(--line2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .ask button:hover{background:var(--s2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .ask button[aria-pressed="true"]{background:var(--btn2);color:var(--on-btn2);box-shadow:none}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav{gap:10px;margin:8px 0 16px;padding-bottom:4px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav button{height:50px;border:0;border-radius:var(--r);font-size:19px;background:var(--s1);color:var(--ink);box-shadow:0 4px 0 var(--line2),inset 0 0 0 2px var(--line2);transition:transform .08s,box-shadow .08s}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--line2),inset 0 0 0 2px var(--line2);background:var(--s1)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav button[data-go="next"]{background:var(--btn);color:var(--on-btn);box-shadow:0 4px 0 var(--btn-edge)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav button[data-go="next"]:active{box-shadow:0 1px 0 var(--btn-edge);background:var(--btn)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split button:focus-visible,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .btn-row{gap:12px;margin-top:12px;padding-bottom:4px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .ask{gap:8px;margin:4px 0 12px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .ask button{min-height:40px;padding:0 16px;border:0;border-radius:20px;font-size:14.5px;font-weight:800;background:var(--s1);color:var(--ink);box-shadow:inset 0 0 0 2px var(--line2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .ask button:hover{background:var(--s2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .ask button[aria-pressed="true"]{background:var(--btn2);color:var(--on-btn2);box-shadow:none}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav{gap:10px;margin:8px 0 16px;padding-bottom:4px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button{height:50px;border:0;border-radius:var(--r);font-size:19px;background:var(--s1);color:var(--ink);box-shadow:0 4px 0 var(--line2),inset 0 0 0 2px var(--line2);transition:transform .08s,box-shadow .08s}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--line2),inset 0 0 0 2px var(--line2);background:var(--s1)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav:not(.five) button[data-go="next"],:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button[data-go="key"]{background:var(--btn);color:var(--on-btn);box-shadow:0 4px 0 var(--btn-edge)}
+/* the review: five buttons, the wide one in the middle plays on to the next key moment */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav.five{grid-template-columns:1fr 1fr 2.4fr 1fr 1fr}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button[data-go="key"]{font:900 16px var(--font-ui);white-space:nowrap}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button[data-go="key"] i{font-style:normal;font-size:12px;letter-spacing:-2px;margin-left:4px;vertical-align:1px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button[data-go="key"] .stop,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button[data-go="key"].on .go{display:none}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button[data-go="key"].on .stop{display:inline}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button[data-go="key"]:disabled{opacity:.45;cursor:default}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav:not(.five) button[data-go="next"]:active,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .nav button[data-go="key"]:active{box-shadow:0 1px 0 var(--btn-edge);background:var(--btn)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .view.split button:focus-visible,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .intro button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
 /* inside a box that cuts off what sticks out, the ring is drawn inside the button */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split .moments button:focus-visible{outline-offset:-3px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .view.split .moments button:focus-visible{outline-offset:-3px}
 
 /* ---------- the graph, the phases, the moves ---------- */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .graph svg{background:var(--s1);border:2px solid var(--line);border-bottom:0;border-radius:var(--r2) var(--r2) 0 0}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .phases{background:var(--s1);border:2px solid var(--line);border-top-width:1px;border-radius:0 0 var(--r2) var(--r2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .phases .ph-name{font-weight:800;color:var(--ink2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .phases .ph-acc{font:900 17px var(--font-ui)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves{font:800 15.5px var(--font-ui);gap:3px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves .no{color:var(--ink3);font-weight:700}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button{padding:5px 8px;border-radius:9px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button:hover{background:var(--s2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur{background:var(--btn2);color:var(--on-btn2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur.blunder,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur.mistake,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur.inaccuracy,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur.miss,
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur .ic.best{color:var(--on-btn2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .progress{height:12px;border-radius:6px;background:var(--s3)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .progress i{background:var(--btn2);border-radius:6px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .graph svg{background:var(--s1);border:2px solid var(--line);border-bottom:0;border-radius:var(--r2) var(--r2) 0 0}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .phases{background:var(--s1);border:2px solid var(--line);border-top-width:1px;border-radius:0 0 var(--r2) var(--r2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .phases .ph-name{font-weight:800;color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .phases .ph-acc{font:900 17px var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves{font:800 15.5px var(--font-ui);gap:3px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves .no{color:var(--ink3);font-weight:700}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves button{padding:5px 8px;border-radius:9px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves button:hover{background:var(--s2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves button.cur{background:var(--btn2);color:var(--on-btn2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves button.cur.blunder,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves button.cur.mistake,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves button.cur.inaccuracy,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves button.cur.miss,
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves button.cur .ic.best{color:var(--on-btn2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .progress{height:12px;border-radius:6px;background:var(--s3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .progress i{background:var(--btn2);border-radius:6px}
 
 /* ---------- under the moves: accuracy, the coach's notes, where it turned ---------- */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split h2{font:900 20px/1.2 var(--font-ui);letter-spacing:-.01em;margin:26px 0 10px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .summary{gap:12px;margin:10px 0}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .summary>div{background:var(--s2);border:0;border-radius:16px;padding:12px 14px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .summary .big{font:900 30px/1.05 var(--font-ui)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .summary .small,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) #grest .small{font-weight:700}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments{background:var(--s1);border:2px solid var(--line);border-radius:var(--r2);overflow:hidden}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li{padding:12px 14px 12px 38px;font-size:15px;font-weight:700;border-bottom:1px solid var(--line)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li::before{left:15px;top:18px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li.flat::before{top:21px} :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li.info::before{top:19px;left:17px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li:last-child,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments li:last-child button{border-bottom:0}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments button{padding:12px 14px;border-bottom:1px solid var(--line);transition:background .12s}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments button:hover{background:var(--s2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments .mm{font:900 16.5px var(--font-ui)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments .mm span{font:800 12.5px var(--font-ui)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split .note{background:var(--s2);border:0;border-radius:var(--r);padding:12px 16px;font-weight:700}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split .note.err{background:color-mix(in srgb,var(--bad) 14%,transparent);color:color-mix(in srgb,var(--bad) 75%,var(--ink))}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .view.split h2{font:900 20px/1.2 var(--font-ui);letter-spacing:-.01em;margin:26px 0 10px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .summary{gap:12px;margin:10px 0}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .summary>div{background:var(--s2);border:0;border-radius:16px;padding:12px 14px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .summary .big{font:900 30px/1.05 var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .summary .small,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) #grest .small{font-weight:700}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .notes,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moments{background:var(--s1);border:2px solid var(--line);border-radius:var(--r2);overflow:hidden}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .notes li{padding:12px 14px 12px 38px;font-size:15px;font-weight:700;border-bottom:1px solid var(--line)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .notes li::before{left:15px;top:18px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .notes li.flat::before{top:21px} :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .notes li.info::before{top:19px;left:17px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .notes li:last-child,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moments li:last-child button{border-bottom:0}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moments button{padding:12px 14px;border-bottom:1px solid var(--line);transition:background .12s}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moments button:hover{background:var(--s2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moments .mm{font:900 16.5px var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moments .mm span{font:800 12.5px var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .view.split .note{background:var(--s2);border:0;border-radius:var(--r);padding:12px 16px;font-weight:700}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .view.split .note.err{background:color-mix(in srgb,var(--bad) 14%,transparent);color:color-mix(in srgb,var(--bad) 75%,var(--ink))}
 
 /* ---------- the summary window ---------- */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .sheet{background:rgba(12,8,28,.62)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .sheet-in{background:var(--s1);border:2px solid var(--line);border-radius:28px;box-shadow:0 12px 0 rgba(0,0,0,.18);font-family:var(--font-ui);font-weight:600}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro{padding:26px 20px 22px;max-width:460px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro .x{top:12px;right:12px;width:44px;height:44px;background:var(--s2);color:var(--ink)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro .x:hover{background:var(--s3)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro-title{font:900 30px/1.15 var(--font-ui);letter-spacing:-.02em}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro-how{font-weight:700;color:var(--ink2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .tiles{gap:10px;margin:0 0 12px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .tile{background:var(--s2);border:0;border-radius:16px;padding:11px 4px 9px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .tile b{font:900 22px/1.1 var(--font-ui)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .tile small{font-weight:800;color:var(--ink2)}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro .btn.wide{display:block;width:100%;margin-top:12px}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro p.small{font-weight:700}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .sheet{background:rgba(12,8,28,.62)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .sheet-in{background:var(--s1);border:2px solid var(--line);border-radius:28px;box-shadow:0 12px 0 rgba(0,0,0,.18);font-family:var(--font-ui);font-weight:600}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .intro{padding:26px 20px 22px;max-width:460px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .intro .x{top:12px;right:12px;width:44px;height:44px;background:var(--s2);color:var(--ink)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .intro .x:hover{background:var(--s3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .intro-title{font:900 30px/1.15 var(--font-ui);letter-spacing:-.02em}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .intro-how{font-weight:700;color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .tiles{gap:10px;margin:0 0 12px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .tile{background:var(--s2);border:0;border-radius:16px;padding:11px 4px 9px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .tile b{font:900 22px/1.1 var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .tile small{font-weight:800;color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .intro .btn.wide{display:block;width:100%;margin-top:12px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .intro p.small{font-weight:700}
 /* the share window has three buttons in a row */
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .sheet-in .btn-row{flex-wrap:wrap}
-:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .sheet-in .btn-row .btn{padding:0 12px;font-size:15px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .sheet-in .btn-row{flex-wrap:wrap}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .sheet-in .btn-row .btn{padding:0 12px;font-size:15px}
 
 /* ---------- the analysis board: what the engine says, and setting up a position ---------- */
 :root[data-page="analysis"] .feedback{min-height:112px}
@@ -119,15 +127,15 @@
 
 /* ---------- a phone ---------- */
 @media (max-width:899px){
-  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split{padding-top:10px}
-  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .who{font-size:17px}
-  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .back{height:40px;padding:0 12px 0 10px}
-  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .gsay .say{font-size:15px;padding:10px 14px}
-  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves{padding:6px 0 12px}
-  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split .btn.wide{width:100%}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .view.split{padding-top:10px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-head .who{font-size:17px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .g-head .back{height:40px;padding:0 12px 0 10px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .gsay .say{font-size:15px;padding:10px 14px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .moves{padding:6px 0 12px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .view.split .btn.wide{width:100%}
   /* two buttons side by side: on a narrow phone they wrap, and so may their words */
-  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .btn-row{flex-wrap:wrap}
-  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .btn-row .btn{flex:1 1 auto;min-width:0;padding:6px 12px;white-space:normal;line-height:1.15}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .btn-row{flex-wrap:wrap}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"],[data-page="play"]) .btn-row .btn{flex:1 1 auto;min-width:0;padding:6px 12px;white-space:normal;line-height:1.15}
 }
 
 /* ---------- a computer: the board on the left, everything about the move beside it ---------- */
@@ -141,10 +149,11 @@
   :root:is([data-page="review"],[data-page="analysis"]) .view.split>.stage{grid-column:1;grid-row:2/span 40;float:none;width:auto;margin:0;align-self:start;border:2px solid var(--line);border-radius:var(--r2)}
   :root:is([data-page="review"],[data-page="analysis"]) .view.split>.cap-head{order:1;margin-top:0}
   :root:is([data-page="review"],[data-page="analysis"]) .view.split>.gsay{order:2}
-  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.cap-body{order:3}
-  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.ask{order:4}
-  :root:is([data-page="review"],[data-page="analysis"]) .view.split>#gcoach{order:5}
-  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.nav{order:6}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.cap-body{order:4}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.ask{order:5}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>#gcoach{order:6}
+  /* the step buttons come straight under the coach, whose box has one height: they stay where they are from move to move */
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.nav{order:3}
   :root:is([data-page="review"],[data-page="analysis"]) .view.split>.graph{order:7}
   :root:is([data-page="review"],[data-page="analysis"]) .view.split>#gphases{order:8}
   :root:is([data-page="review"],[data-page="analysis"]) .view.split>#gstatus{order:8}
