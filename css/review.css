@@ -1,0 +1,160 @@
+/* A game under review (review/), the summary window shown when it is opened, and the analysis board (analysis/).
+   The screen is still drawn by js/pages/game.js and js/pages/summary.js with the names they always used;
+   this file gives those parts the new look, and on a computer puts them in the new order.
+   Every rule starts from the page's name on <html>, so no other screen is touched. */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split{font-family:var(--font-ui);font-weight:600}
+
+/* ---------- the head: back, who played, the result, share ---------- */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head{align-items:center;gap:12px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head>div:first-child{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center;min-width:0}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .back{grid-row:1/span 2;height:44px;padding:0 16px 0 12px;border-radius:22px;background:var(--s2);color:var(--ink);font-weight:800;transition:background .15s}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .back:hover{background:var(--s3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .who{font:900 20px/1.2 var(--font-ui);letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .small{font-weight:700;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-tools{margin:0;gap:10px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .badge{font-size:13.5px;font-weight:900;padding:5px 12px;background:var(--s3);color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .badge.win{background:color-mix(in srgb,var(--good) 20%,transparent);color:color-mix(in srgb,var(--good) 70%,var(--ink))}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .badge.loss{background:color-mix(in srgb,var(--bad) 20%,transparent);color:color-mix(in srgb,var(--bad) 70%,var(--ink))}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .icon-btn{width:44px;height:44px;border-radius:50%;border:0;background:var(--s2);color:var(--ink)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .icon-btn:hover{background:var(--s3)}
+
+/* ---------- the board and the players' bars ---------- */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud{background:var(--s1);font-weight:700;min-height:44px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-name{font-weight:900}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-elo{color:var(--ink3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-dot{border-radius:50%;border:2px solid var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-clock{font:800 14.5px var(--font-ui);border:0;border-radius:10px;padding:4px 10px;background:var(--s2);color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .hud-clock.on{background:var(--ink);color:var(--bg)}
+
+/* ---------- the move and the coach ---------- */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .cap-head .mv{font:900 22px/1.2 var(--font-ui);letter-spacing:-.01em}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .caption .mv .tag{font:800 13px var(--font-ui);padding:3px 10px;vertical-align:4px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .clock{font:700 13.5px var(--font-ui);color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .gsay .say{overflow-y:auto}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .cap-body .why{font-size:15px;font-weight:700;color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .cap-body .why b{font-family:var(--font-ui);font-size:inherit;font-weight:900;color:var(--ink)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .feedback .verdict{font:900 22px/1.2 var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .link{color:var(--link);font-weight:800}
+
+/* ---------- buttons ---------- */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .btn-row{gap:12px;margin-top:12px;padding-bottom:4px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .ask{gap:8px;margin:4px 0 12px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .ask button{min-height:40px;padding:0 16px;border:0;border-radius:20px;font-size:14.5px;font-weight:800;background:var(--s1);color:var(--ink);box-shadow:inset 0 0 0 2px var(--line2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .ask button:hover{background:var(--s2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .ask button[aria-pressed="true"]{background:var(--btn2);color:var(--on-btn2);box-shadow:none}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav{gap:10px;margin:8px 0 16px;padding-bottom:4px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav button{height:50px;border:0;border-radius:var(--r);font-size:19px;background:var(--s1);color:var(--ink);box-shadow:0 4px 0 var(--line2),inset 0 0 0 2px var(--line2);transition:transform .08s,box-shadow .08s}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav button:active{transform:translateY(3px);box-shadow:0 1px 0 var(--line2),inset 0 0 0 2px var(--line2);background:var(--s1)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav button[data-go="next"]{background:var(--btn);color:var(--on-btn);box-shadow:0 4px 0 var(--btn-edge)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .nav button[data-go="next"]:active{box-shadow:0 1px 0 var(--btn-edge);background:var(--btn)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split button:focus-visible,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+/* inside a box that cuts off what sticks out, the ring is drawn inside the button */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split .moments button:focus-visible{outline-offset:-3px}
+
+/* ---------- the graph, the phases, the moves ---------- */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .graph svg{background:var(--s1);border:2px solid var(--line);border-bottom:0;border-radius:var(--r2) var(--r2) 0 0}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .phases{background:var(--s1);border:2px solid var(--line);border-top-width:1px;border-radius:0 0 var(--r2) var(--r2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .phases .ph-name{font-weight:800;color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .phases .ph-acc{font:900 17px var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves{font:800 15.5px var(--font-ui);gap:3px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves .no{color:var(--ink3);font-weight:700}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button{padding:5px 8px;border-radius:9px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button:hover{background:var(--s2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur{background:var(--btn2);color:var(--on-btn2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur.blunder,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur.mistake,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur.inaccuracy,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur.miss,
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves button.cur .ic.best{color:var(--on-btn2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .progress{height:12px;border-radius:6px;background:var(--s3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .progress i{background:var(--btn2);border-radius:6px}
+
+/* ---------- under the moves: accuracy, the coach's notes, where it turned ---------- */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split h2{font:900 20px/1.2 var(--font-ui);letter-spacing:-.01em;margin:26px 0 10px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .summary{gap:12px;margin:10px 0}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .summary>div{background:var(--s2);border:0;border-radius:16px;padding:12px 14px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .summary .big{font:900 30px/1.05 var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .summary .small,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) #grest .small{font-weight:700}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments{background:var(--s1);border:2px solid var(--line);border-radius:var(--r2);overflow:hidden}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li{padding:12px 14px 12px 38px;font-size:15px;font-weight:700;border-bottom:1px solid var(--line)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li::before{left:15px;top:18px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li.flat::before{top:21px} :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li.info::before{top:19px;left:17px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .notes li:last-child,:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments li:last-child button{border-bottom:0}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments button{padding:12px 14px;border-bottom:1px solid var(--line);transition:background .12s}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments button:hover{background:var(--s2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments .mm{font:900 16.5px var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moments .mm span{font:800 12.5px var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split .note{background:var(--s2);border:0;border-radius:var(--r);padding:12px 16px;font-weight:700}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split .note.err{background:color-mix(in srgb,var(--bad) 14%,transparent);color:color-mix(in srgb,var(--bad) 75%,var(--ink))}
+
+/* ---------- the summary window ---------- */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .sheet{background:rgba(12,8,28,.62)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .sheet-in{background:var(--s1);border:2px solid var(--line);border-radius:28px;box-shadow:0 12px 0 rgba(0,0,0,.18);font-family:var(--font-ui);font-weight:600}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro{padding:26px 20px 22px;max-width:460px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro .x{top:12px;right:12px;width:44px;height:44px;background:var(--s2);color:var(--ink)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro .x:hover{background:var(--s3)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro-title{font:900 30px/1.15 var(--font-ui);letter-spacing:-.02em}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro-how{font-weight:700;color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .tiles{gap:10px;margin:0 0 12px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .tile{background:var(--s2);border:0;border-radius:16px;padding:11px 4px 9px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .tile b{font:900 22px/1.1 var(--font-ui)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .tile small{font-weight:800;color:var(--ink2)}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro .btn.wide{display:block;width:100%;margin-top:12px}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .intro p.small{font-weight:700}
+/* the share window has three buttons in a row */
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .sheet-in .btn-row{flex-wrap:wrap}
+:root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .sheet-in .btn-row .btn{padding:0 12px;font-size:15px}
+
+/* ---------- the analysis board: what the engine says, and setting up a position ---------- */
+:root[data-page="analysis"] .feedback{min-height:112px}
+:root[data-page="analysis"] .g-head .small{white-space:normal;overflow:visible;text-overflow:clip}
+:root[data-page="analysis"] .feedback .verdict.muted{color:var(--ink3)}
+:root[data-page="analysis"] .moves button:disabled{color:var(--ink);cursor:default}
+:root[data-page="analysis"] .moves button:disabled:hover{background:transparent}
+:root[data-page="analysis"] .moves button.cur:disabled,:root[data-page="analysis"] .moves button.cur:disabled:hover{background:var(--btn2);color:var(--on-btn2)}
+.a-set{margin-top:22px;padding:14px 16px 16px;background:var(--s1);border:2px solid var(--line);border-radius:var(--r2)}
+.a-set label{display:block;font-weight:800;font-size:15px;margin-bottom:8px}
+.a-set textarea{display:block;width:100%;max-width:none;min-height:64px;padding:10px 12px;border:0;border-radius:var(--r);background:var(--s2);color:var(--ink);box-shadow:inset 0 0 0 2px var(--line2);font:600 16px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;resize:vertical}
+.a-set textarea:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.a-set .btn-row{margin-top:10px}
+.a-msg{min-height:20px;margin:8px 0 0;font-weight:700;color:var(--ink2)}
+.a-msg.bad{color:color-mix(in srgb,var(--bad) 75%,var(--ink))}
+
+/* ---------- a phone ---------- */
+@media (max-width:899px){
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split{padding-top:10px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .who{font-size:17px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .g-head .back{height:40px;padding:0 12px 0 10px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .gsay .say{font-size:15px;padding:10px 14px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .moves{padding:6px 0 12px}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .view.split .btn.wide{width:100%}
+  /* two buttons side by side: on a narrow phone they wrap, and so may their words */
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .btn-row{flex-wrap:wrap}
+  :root:is([data-page="review"],[data-page="analysis"],[data-page="train"]) .btn-row .btn{flex:1 1 auto;min-width:0;padding:6px 12px;white-space:normal;line-height:1.15}
+}
+
+/* ---------- a computer: the board on the left, everything about the move beside it ---------- */
+@media (min-width:900px){
+  /* the board is as tall as the window allows, and never so wide that the panel beside it is squeezed */
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split.has-hud{--bw:max(340px,min(720px,calc(100vh - 236px),calc(100vw - 600px)))}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split{display:grid;grid-template-columns:var(--bw) minmax(0,1fr);column-gap:28px;align-content:start;padding-left:0}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split::after{display:none}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>*{grid-column:2;min-width:0}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.g-head{grid-column:1/-1;order:-9;margin:0 0 16px}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.stage{grid-column:1;grid-row:2/span 40;float:none;width:auto;margin:0;align-self:start;border:2px solid var(--line);border-radius:var(--r2)}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.cap-head{order:1;margin-top:0}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.gsay{order:2}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.cap-body{order:3}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.ask{order:4}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>#gcoach{order:5}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.nav{order:6}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.graph{order:7}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>#gphases{order:8}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>#gstatus{order:8}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>.moves{order:9;flex-wrap:wrap;align-content:flex-start;max-height:196px;overflow-y:auto;margin-top:14px;padding:10px 12px;background:var(--s1);border:2px solid var(--line);border-radius:var(--r2);scrollbar-width:thin}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>#gplayon{order:10;margin-top:14px}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split>#grest{order:11}
+  :root[data-page="analysis"] .view.split>#afeed{order:3}
+  :root[data-page="analysis"] .view.split>#abtns{order:10}
+  :root[data-page="analysis"] .view.split>#aset{order:11}
+  :root:is([data-page="review"],[data-page="analysis"]) .g-head .who{font-size:24px}
+  :root:is([data-page="review"],[data-page="analysis"]) .gsay .say{height:128px}
+  :root:is([data-page="review"],[data-page="analysis"]) .view.split .btn.wide{width:100%;max-width:none}
+}

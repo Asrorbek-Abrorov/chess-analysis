@@ -1,0 +1,55 @@
+/* The frame around every page: an icon rail on a computer, a top bar and a tab bar on a phone.
+   js/app/shell.js draws it and marks <body class="ui">. The older row of tabs stays in the page, unseen. */
+body.ui .tabs{display:none!important}
+.ui-skip{position:fixed;left:12px;top:-60px;z-index:40;padding:10px 16px;border-radius:12px;background:var(--btn);color:var(--on-btn);font-weight:900;text-decoration:none}
+.ui-skip:focus{top:12px}
+.rail,.topbar,.tabbar,.ui-more{font-family:var(--font-ui)}
+.rail a,.topbar a,.tabbar a,.ui-more a{color:inherit;text-decoration:none}
+.rail{position:fixed;left:0;top:0;bottom:0;width:var(--rail);padding:16px 0;display:none;flex-direction:column;align-items:center;gap:6px;background:var(--s1);border-right:2px solid var(--line);overflow:auto;z-index:20}
+.mark{width:52px;height:52px;border-radius:16px;background:var(--btn);box-shadow:0 4px 0 var(--btn-edge);display:grid;place-items:center;margin-bottom:14px;flex:none}
+.mark svg{width:40px;height:40px}
+.rail nav{display:grid;gap:2px;width:100%;justify-items:center}
+.rail a.it{display:flex;flex-direction:column;align-items:center;gap:3px;width:84px;padding:7px 0;font-size:12px;font-weight:800;color:var(--ink2);transition:color .15s}
+.rail a.it i{width:48px;height:36px;border-radius:12px;display:grid;place-items:center;transition:background .15s}
+.rail a.it:hover{color:var(--ink)}
+.rail a.it:hover i{background:var(--s2)}
+.rail a.it[aria-current="page"]{color:var(--ink)}
+.rail a.it[aria-current="page"] i{background:var(--btn2);color:var(--on-btn2)}
+.rail-foot{margin-top:auto;display:grid;gap:8px;justify-items:center;padding-top:10px}
+.round{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--s2);color:var(--ink);font-weight:900;transition:background .15s}
+.round:hover{background:var(--s3)}
+.rail a:focus-visible,.rail button:focus-visible,.topbar a:focus-visible,.topbar button:focus-visible,.tabbar a:focus-visible,.tabbar button:focus-visible,.ui-more a:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.rail a.it:focus-visible,.tabbar a:focus-visible,.tabbar button:focus-visible,.ui-more a:focus-visible{border-radius:12px}
+#view:focus{outline:0}        /* the page itself takes the keyboard after a move to another section: no ring round all of it */
+.topbar,.tabbar,.ui-more{display:none}
+
+@media (min-width:900px){
+  body.ui .rail{display:flex}
+  body.ui #app,body.ui.full #app{padding-left:calc(var(--rail) + 32px)}
+}
+@media (max-width:899px){
+  body.ui .topbar{display:flex;align-items:center;gap:10px;height:60px;padding:0 10px 0 14px;background:var(--s1);border-bottom:2px solid var(--line);position:fixed;left:0;right:0;top:0;z-index:20}
+  .topbar .mark{width:44px;height:44px;border-radius:14px;margin:0;box-shadow:0 3px 0 var(--btn-edge)}
+  .topbar .mark svg{width:30px;height:30px}
+  .topbar b{font-weight:900;font-size:18px;flex:1}
+  .topbar .round{background:none}
+  body.ui .tabbar{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:20;background:var(--s1);border-top:2px solid var(--line);padding:4px 4px calc(4px + env(safe-area-inset-bottom,0px))}
+  .tabbar a,.tabbar button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;height:58px;font-size:12px;font-weight:800;color:var(--ink2);border-radius:14px}
+  .tabbar [aria-current="page"],.tabbar button[aria-expanded="true"]{color:var(--ink);background:var(--s2)}
+  .tabbar [aria-current="page"] .ui-ic{color:var(--link)}
+  body.ui .ui-more.open{display:grid;gap:4px;position:fixed;right:8px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:21;min-width:200px;padding:8px;background:var(--s1);border:2px solid var(--line);border-radius:var(--r2);box-shadow:0 8px 0 rgba(0,0,0,.14)}
+  .ui-more a{display:flex;align-items:center;gap:12px;min-height:48px;padding:0 14px;border-radius:12px;font-weight:800}
+  .ui-more a:hover,.ui-more a[aria-current="page"]{background:var(--s2)}
+  body.ui #app{padding-top:60px;padding-bottom:calc(74px + env(safe-area-inset-bottom,0px))}
+  /* a game, a trainer and the analysis board take the whole phone screen, as before */
+  body.ui.full .tabbar,body.ui.full .ui-more,body.ui.full:not(.ui-anon) .topbar{display:none}
+  body.ui.full #app{padding-bottom:0}
+  body.ui.full:not(.ui-anon) #app{padding-top:0}
+}
+/* a low window: the rail closes up so all eight sections fit without scrolling */
+@media (min-width:900px) and (max-height:780px){
+  .rail{padding:10px 0;gap:2px;scrollbar-width:thin}
+  .rail a.it{padding:4px 0;gap:2px}
+  .rail a.it i{height:32px}
+  .rail-foot{padding-top:6px}
+}

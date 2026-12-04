@@ -1,0 +1,47 @@
+"use strict";
+/* ---------- settings ---------- */
+// The engine: these two files must sit in the site's top folder:
+//   stockfish-19-lite-single.js  and  stockfish-19-lite-single.wasm
+var ENGINE_FILE = window.ENGINE_FILE || (window.SITE_ROOT || "") + "stockfish-19-lite-single.js";
+// Backup if those files are missing: an older, weaker Stockfish loaded from a public CDN.
+var BACKUP_ENGINE_URLS = window.BACKUP_ENGINE_URLS || [
+  "https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js",
+  "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js"
+];
+var API = "https://api.chess.com/pub";
+var SPEEDS = { fast: 150, normal: 300, deep: 800 };      // engine milliseconds per position
+// A move is classed by the winning chances it loses, in percentage points. The bands are the ones Chess.com
+// publishes for its game review: under 2 excellent, under 5 good, then inaccuracy, mistake and blunder.
+var BLUNDER = 20, MISTAKE = 10, INACCURACY = 5, EXCELLENT = 2;
+var WINNING = 70;                                          // chances from which a position counts as winning (see classifyMove)
+var RULES = 2;                                             // goes up when the rules for classing moves change; an analysis remembers its number
+var MONTHS_PER_LOAD = 3;
+var TRAIN_DAYS = [1, 3, 7, 16, 35];                        // a solved position comes back after this many days
+var PUZZLES_PER_SESSION = 12;
+var DRILL_MOVES = 12;                                      // the opening trainer stops after this many moves
+var DATA_VERSION = 2;
+var DRAW_CODES = ["agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"];
+var PHASE_NAMES = { o: "Opening", m: "Middlegame", e: "Endgame" };
+var KIND_WORD = { blunder: "Blunder", mistake: "Mistake", inaccuracy: "Inaccuracy", miss: "Miss" };
+var KIND_SIGN = { blunder: "??", mistake: "?", inaccuracy: "?!", miss: "?" };
+// Every move gets a class. `c` is the emblem colour, `tint` the square highlight, `t` the emblem text.
+var MOVE_CLASS = {
+  brilliant:  { word: "Brilliant",  c: "#17A398", tint: "rgba(23,163,152,.55)", t: "!!" },
+  great:      { word: "Great move", c: "#3F7CB8", tint: "rgba(63,124,184,.55)", t: "!" },
+  best:       { word: "Best move",  c: "#2E9E5B", tint: "rgba(46,158,91,.55)",  t: "★" },
+  excellent:  { word: "Excellent",  c: "#4FA46A", tint: "rgba(79,164,106,.5)",  t: "thumb" },      // nearly as good as the best move
+  good:       { word: "Good move",  c: "#7FA650", tint: "rgba(127,166,80,.5)",  t: "✓" },
+  book:       { word: "Book move",  c: "#9A7B4F", tint: "rgba(154,123,79,.5)",  t: "book" },
+  inaccuracy: { word: "Inaccuracy", c: "#D6B02A", tint: "rgba(214,176,42,.55)", t: "?!" },
+  mistake:    { word: "Mistake",    c: "#E08A2B", tint: "rgba(224,138,43,.55)", t: "?" },
+  blunder:    { word: "Blunder",    c: "#D2452F", tint: "rgba(210,69,47,.58)",  t: "??" },
+  miss:       { word: "Miss",       c: "#E0603F", tint: "rgba(224,96,63,.55)",  t: "✕" },      // a chance the opponent gave that went unused
+  forced:     { word: "Forced",     c: "#7C8A86", tint: "rgba(124,138,134,.5)", t: "→" },      // the only legal move
+  mate:       { word: "Checkmate",  c: "#22312D", tint: "rgba(34,49,45,.45)",   t: "#" }
+};
+var KIND_CODE = { blunder: "b", mistake: "m", inaccuracy: "i", miss: "x", forced: "f", best: "s", excellent: "e", great: "g", brilliant: "r" };      // how a class is stored in a saved analysis
+var COACH_IMG = window.COACH_IMG || (window.SITE_ROOT || "") + "chess-bot-pfp.png";      // the coach's picture, next to this page
+var ARROW = { good: "#1F9D5C", bad: "#C8402C", other: "#3F7CB8" };
+var PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
+var PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
+

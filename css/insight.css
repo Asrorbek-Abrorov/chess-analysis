@@ -1,0 +1,46 @@
+/* Openings, Stats, Scout and Settings (openings/, stats/, scout/, settings/).
+   The pages are still drawn by js/pages/openings.js, stats.js and scout.js with the names they always used;
+   this file gives those parts the new look (Settings is js/pages/settings.js). Every rule starts from the page's name on <html>. */
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view{font-family:var(--font-ui);font-weight:600;font-size:16px;line-height:1.5}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view h1{font:900 30px/1.15 var(--font-ui);letter-spacing:-.02em;margin:4px 0 6px;overflow-wrap:anywhere}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view h2{font:900 20px/1.2 var(--font-ui);letter-spacing:-.01em;margin:30px 0 10px}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view p{margin:8px 0}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view .muted{color:var(--ink2)}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view .small{font-size:14px;font-weight:700}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view p b{font-weight:900}
+
+/* ---------- buttons and choices ---------- */
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .btn.wide{margin:16px 0 6px}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .sw{border-radius:5px;box-shadow:0 0 0 2px var(--s1)}
+
+/* ---------- the rows of numbers: each one a tile ---------- */
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .rows{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;border:0;margin:10px 0}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .rows li{background:var(--s1);border:2px solid var(--line);border-radius:var(--r);overflow:hidden}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .rows li.row,
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .rows li>.row{padding:12px 16px}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .rows li>button.row{min-height:64px;transition:background .12s}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .rows li>button.row:hover{background:var(--s2)}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .rows li>button.row:focus-visible{outline-offset:-3px}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .row-top .name{font-weight:900}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .row-top .val{font:900 19px var(--font-ui);font-variant-numeric:tabular-nums}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .bar,
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .wdl{height:10px;border-radius:5px;background:var(--s3);margin:8px 0 5px}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .bar i{background:var(--btn2);border-radius:5px}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view>.wdl{height:14px;border-radius:7px;max-width:560px;margin:12px 0 6px}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .progress{height:12px;border-radius:6px;background:var(--s3);max-width:560px}
+:root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .progress i{background:var(--btn2);border-radius:6px}
+
+/* ---------- a name to type (Scout, and the sign-in screen when it shows on these pages), and Scout's games ---------- */
+:root[data-page="scout"] #sgames{margin-top:12px}
+
+@media (min-width:900px){
+  :root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view h1{font-size:34px}
+  :root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .rows{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  :root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .view>p{max-width:760px}
+  :root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .btn.wide{width:auto;min-width:320px;max-width:none}
+}
+@media (max-width:899px){
+  :root:is([data-page="openings"],[data-page="stats"],[data-page="scout"],[data-page="settings"]) .btn.wide{width:100%}
+}
+:root[data-page="stats"] .view a.link,:root[data-page="settings"] .view a.link{color:var(--link);font-weight:800;text-decoration:underline;text-underline-offset:3px}
+:root[data-page="settings"] .view{max-width:760px}
