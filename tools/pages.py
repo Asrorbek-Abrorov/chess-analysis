@@ -20,6 +20,7 @@ PAGES = {
     "games": ("games", "", "Games"),
     "games/add": ("games", "add", "Add a game"),
     "review": ("review", "", "Review"),
+    "play": ("play", "", "Play"),
     "analysis": ("analysis", "", "Analysis board"),
     "train": ("train", "", "Train"),
     "openings": ("openings", "", "Openings"),

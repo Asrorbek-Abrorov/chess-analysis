@@ -50,7 +50,7 @@ function closeIntro() {
   var sheet = document.getElementById("intro"), inside = !!(sheet && sheet.contains && sheet.contains(document.activeElement));
   if (sheet && sheet.parentNode) sheet.parentNode.removeChild(sheet);
   if (state.game) state.game.intro = false;
-  if (inside) { try { ($('#gnav button[data-go="next"]') || $("#back")).focus({ preventScroll: true }); } catch (e) {} }      // the keyboard goes on to the review
+  if (inside) { try { ($('#gnav button[data-go="key"]') || $("#back")).focus({ preventScroll: true }); } catch (e) {} }      // the keyboard goes on to the review
 }
 function renderIntro() {                    // fills the summary in; called again when the analysis arrives
   var G = state.game, box = document.getElementById("introin");

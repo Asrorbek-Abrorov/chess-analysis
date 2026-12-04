@@ -110,7 +110,9 @@ function renderGame() {
   var said = asked ? (asked.busy ? THINKING : asked.html +
     (asked.follow && asked.follow.moves.length > 1 ? ' <button class="link" id="fplay"' + (asked.follow.playing ? ' disabled' : '') + '>' + followLabel(asked.follow) + '</button>' : '')) : '';
   parts.push(
-    { id: "gnav", cls: "nav", html: '<button data-go="start" aria-label="First move">⏮</button><button data-go="prev" aria-label="Previous move">◀</button>' +
+    // (always the same, so the buttons are not redrawn under the finger; what changes is set after the page is drawn)
+    { id: "gnav", cls: "nav five", html: '<button data-go="start" aria-label="First move">⏮</button><button data-go="prev" aria-label="Previous move">◀</button>' +
+      '<button data-go="key" id="gkey"><span class="go">Next <i aria-hidden="true">▶▶</i></span><span class="stop">Pause <i aria-hidden="true">❚❚</i></span></button>' +
       '<button data-go="next" aria-label="Next move">▶</button><button data-go="end" aria-label="Last move">⏭</button>' },
     { id: "moves", cls: "moves", html: G.cache.strip },
     { id: "capbody", cls: "cap-body", html: body },
@@ -172,7 +174,15 @@ function renderGame() {
   if ($("#rshow")) $("#rshow").onclick = function () { G.retry = null; G.seen[i] = true; G.showBest = true; renderGame(); };
   if ($("#rdone")) $("#rdone").onclick = function () { G.retry = null; renderGame(); };
   if (R && R.status === "ask") bindBoard(R.t, flip, retryMove); else unbindBoard();
-  $("#gnav").onclick = function (e) { var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go; gameGo(d === "start" ? 0 : d === "end" ? n : G.ply + (d === "next" ? 1 : -1)); };
+  var keyBtn = $("#gkey"), playing = !!G.auto;
+  keyBtn.classList.toggle("on", playing); keyBtn.disabled = !playing && G.ply >= n && !G.showBest && !R;
+  keyBtn.setAttribute("aria-label", playing ? "Pause" : rep ? "Play on to the next key moment" : "Play the moves");
+  keyBtn.title = playing ? "" : rep ? "Plays the moves up to the next key moment" : "";
+  $("#gnav").onclick = function (e) {
+    var b = e.target.closest("button"); if (!b) return; var d = b.dataset.go;
+    if (d === "key") return gameAuto();
+    gameGo(d === "start" ? 0 : d === "end" ? n : G.ply + (d === "next" ? 1 : -1));
+  };
   // Hold a move in the list to ask the coach about it. (Kept on G: the list stays on the page from one redraw to the next.)
   var letGo = function () { clearTimeout(G.held); G.held = null; };
   $("#moves").onpointerdown = function (e) {
