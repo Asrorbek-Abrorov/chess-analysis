@@ -1,0 +1,31 @@
+/* The site's colours, type and corners ("Arena"), light and dark.
+   The older screens still ask for the names they were written with (--card, --muted, --maple ...): each of
+   those is pointed at the new value here, so every screen takes the new look before it is redrawn. */
+:root{
+  --bg:#F4F1FC; --s1:#FFFFFF; --s2:#ECE7FA; --s3:#E0D9F5; --line:#DDD5F3; --line2:#7B6BB8;
+  --ink:#1C1436; --ink2:#51467A; --ink3:#5F548A; --link:#5B34E0;
+  --btn:#5B34E0; --on-btn:#FFFFFF; --btn-edge:#3A1CA8; --btn2:#6C47F5; --on-btn2:#FFFFFF; --focus:#5B34E0;
+  --good:#1C7A45; --warn:#8A5A00; --bad:#C02B3A;
+  --sq-l:#E7E0F7; --sq-d:#7A62C0;
+  --font-ui:"Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --r:14px; --r2:20px;
+  --rail:96px;
+
+  color-scheme:light;
+}
+:root[data-theme="dark"]{
+  --bg:#17122B; --s1:#211A3D; --s2:#2B2350; --s3:#372D63; --line:#352B60; --line2:#8576C4;
+  --ink:#F5F2FF; --ink2:#C4BBE3; --ink3:#B0A6D6; --link:#C9F25C;
+  --btn:#B6F23A; --on-btn:#17122B; --btn-edge:#7CB21A; --btn2:#6C47F5; --on-btn2:#FFFFFF; --focus:#C9F25C;
+  --good:#6EE7A0; --warn:#FFD166; --bad:#FF8C8C;
+  color-scheme:dark;
+}
+/* the older names; said again for the dark theme, where the older stylesheet sets them too */
+:root,:root[data-theme="dark"]{
+  --card:var(--s1); --muted:var(--ink2); --accent:var(--btn); --on-accent:var(--on-btn);
+  --maple:var(--sq-l); --walnut:var(--sq-d); --draw:var(--ink3);
+  --ui:var(--font-ui); --notation:var(--font-ui);
+}
+:root{--meh:#7A6A00}
+:root[data-theme="dark"]{--meh:#E6D36A}
+body{font-weight:500}

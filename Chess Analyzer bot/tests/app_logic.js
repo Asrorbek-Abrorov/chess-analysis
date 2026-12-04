@@ -1,20 +1,16 @@
-/* Runs pieces of the web app (index.html) outside a browser, for the tests in test_app_logic.py.
+/* Runs pieces of the web app outside a browser, for the tests in test_app_logic.py.
 
-   Usage:  node app_logic.js <path to index.html>      a JSON job on standard input, JSON results on standard output
+   Usage:  node app_logic.js <the site's folder>      a JSON job on standard input, JSON results on standard output
 
-   The page's two scripts are loaded as they are, with a stand-in for the browser (no screen, no network,
-   no real engine). The part that starts the app is left out, so nothing is drawn; the functions are then
-   called directly. Needs only Node itself: no packages. */
+   The app's script files are loaded as they are, in the order js/manifest.js lists them, with a stand-in for
+   the browser (no screen, no network, no real engine). The file that starts the app is left out, so nothing
+   is drawn; the functions are then called directly. Needs only Node itself: no packages. */
 "use strict";
-var fs = require("fs"), vm = require("vm");
+var fs = require("fs"), path = require("path"), vm = require("vm");
 
-var html = fs.readFileSync(process.argv[2], "utf8");
-var scripts = [], re = /<script>([\s\S]*?)<\/script>/g, found;
-while ((found = re.exec(html))) scripts.push(found[1]);
-if (scripts.length !== 2) throw new Error("expected two scripts in index.html, found " + scripts.length);
-var start = scripts[1].indexOf("/* ---------- start ---------- */");
-if (start < 0) throw new Error("the start marker is missing from index.html");
-var app = scripts[1].slice(0, start);
+var site = process.argv[2], listed = {};
+vm.runInNewContext(fs.readFileSync(path.join(site, "js", "manifest.js"), "utf8"), listed, { filename: "manifest.js" });
+if (!Array.isArray(listed.SITE_FILES) || !listed.SITE_FILES.length || !listed.SITE_START) throw new Error("js/manifest.js does not list the site's files");
 
 // Anything the page asks of the browser gets this: an object that can be called, read and written, and
 // that answers every question with itself. As text it is empty.
@@ -54,8 +50,9 @@ var box = {
   .forEach(function (name) { box[name] = blank(); });
 box.window = box; box.self = box; box.globalThis = box;
 vm.createContext(box);
-vm.runInContext(scripts[0], box, { filename: "chess.js", timeout: 20000 });
-vm.runInContext(app, box, { filename: "app.js", timeout: 20000 });
+listed.SITE_FILES.forEach(function (file) {       // every file except SITE_START, the one that starts the app
+  vm.runInContext(fs.readFileSync(path.join(site, "js", file), "utf8"), box, { filename: file, timeout: 20000 });
+});
 
 /* The stand-in engine. bot's tests have the same one in Python (ScriptedEngine in test_app_logic.py), so
    the page and the bot can be given one game and must come to the same report.

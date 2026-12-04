@@ -6,17 +6,17 @@ Run from the bot's folder:   python -m pytest tests -q
 """
 import re
 from datetime import datetime, timezone
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import chess
 import chess.engine
 import pytest
 
+from test_app_logic import INDEX, page
 from test_bot_safety import SAMPLE_REPORT, add_game, bot, fresh, make_context, make_update, run, set_user  # noqa: F401
 
 APP = "https://asrorbek-abrorov.github.io/chess-analysis/"
-# The same pattern index.html uses to read a link (parseLink). Keep the two in step.
+# The same pattern the web app uses to read a link (parseLink in js/core/links.js). Keep the two in step.
 APP_PATTERN = re.compile(r"^g_(live|daily)(\d{1,20})_(\d{1,4}|x)_([wb])_(\d{4})(\d{2})$")
 FEN = "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3"
 
@@ -165,13 +165,12 @@ def test_new_reports_store_the_move_number(monkeypatch):
 # ---------- the app reads what the bot writes ----------
 
 def test_app_and_bot_agree_on_the_link_format():
-    page = Path(bot.__file__).resolve().parent.parent / "index.html"
-    if not page.exists():
-        pytest.skip("index.html is not next to the bot's folder")
-    found = re.search(r"function parseLink\(word\) \{\s*var m = /(.+?)/\.exec", page.read_text(encoding="utf-8"))
-    assert found, "parseLink was not found in index.html"
+    if not INDEX.exists():
+        pytest.skip("the web app is not next to the bot's folder")
+    source = page()
+    found = re.search(r"function parseLink\(word\) \{\s*var m = /(.+?)/\.exec", source)
+    assert found, "parseLink was not found in the web app's code"
     assert found.group(1) == APP_PATTERN.pattern
-    source = page.read_text(encoding="utf-8")
     for name in ("start_param", "startapp", "tgWebAppStartParam", "followLaunch();"):
         assert name in source
 

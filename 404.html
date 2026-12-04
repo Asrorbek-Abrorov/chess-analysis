@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>Page not found · Chess analysis</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='15' fill='%235B34E0'/%3E%3Ctext x='32' y='47' font-size='42' text-anchor='middle' fill='white'%3E%E2%99%9E%3C/text%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+<!-- This page is shown for any address the site does not have, at any depth, so it carries its own few styles
+     and works out where the site starts instead of using the shared files. -->
+<style>
+:root{--bg:#F4F1FC;--s1:#FFFFFF;--line:#DDD5F3;--line2:#7B6BB8;--ink:#1C1436;--ink2:#51467A;--btn:#5B34E0;--on-btn:#FFFFFF;--edge:#3A1CA8;--focus:#5B34E0;--mark:#5B34E0;--on-mark:#FFFFFF}
+:root[data-theme="dark"]{--bg:#17122B;--s1:#211A3D;--line:#352B60;--line2:#8576C4;--ink:#F5F2FF;--ink2:#C4BBE3;--btn:#B6F23A;--on-btn:#17122B;--edge:#7CB21A;--focus:#C9F25C;--mark:#B6F23A;--on-mark:#17122B}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--ink);font:600 17px/1.5 "Nunito",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{width:100%;max-width:520px;background:var(--s1);border:2px solid var(--line);border-radius:24px;padding:32px 28px;text-align:center}
+.mark{width:72px;height:72px;margin:0 auto 18px;border-radius:22px;display:grid;place-items:center;background:var(--mark);color:var(--on-mark);font:900 30px/1 "Nunito",system-ui,sans-serif;letter-spacing:-.02em}
+h1{font-weight:900;font-size:30px;line-height:1.15;letter-spacing:-.02em;margin:0 0 10px}
+p{margin:0 0 22px;color:var(--ink2)}
+.row{display:flex;flex-wrap:wrap;gap:12px;justify-content:center}
+a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 22px;border-radius:14px;font-weight:900;font-size:16px;text-decoration:none;background:var(--btn);color:var(--on-btn);box-shadow:0 4px 0 var(--edge)}
+a.two{background:var(--s1);color:var(--ink);box-shadow:0 4px 0 var(--line2),inset 0 0 0 2px var(--line2)}
+a:active{transform:translateY(3px);box-shadow:0 1px 0 var(--edge)}
+a.two:active{box-shadow:0 1px 0 var(--line2),inset 0 0 0 2px var(--line2)}
+a:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+</style>
+</head>
+<body>
+<main>
+  <div class="mark" aria-hidden="true">404</div>
+  <h1>This page isn’t here</h1>
+  <p>The address may be mistyped, or the page has moved. Your games and analyses are safe: they are kept in this browser.</p>
+  <div class="row"><a id="home" href="/">Go to the home page</a><a id="games" class="two" href="/games/">Your games</a></div>
+</main>
+<script>
+(function () {
+  // light or dark: what was chosen on the site, otherwise what the device asks for
+  var saved = null; try { saved = JSON.parse(localStorage.getItem("ca:theme")); } catch (e) {}
+  var dark = saved === "dark" || saved === "light" ? saved === "dark" : !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.setAttribute("data-theme", dark ? "dark" : "light");
+  // where the site starts: on GitHub Pages a project's site lives in a folder named after it
+  var first = location.pathname.split("/")[1] || "";
+  var root = /\.github\.io$/i.test(location.hostname) && first ? "/" + first + "/" : "/";
+  document.getElementById("home").setAttribute("href", root);
+  document.getElementById("games").setAttribute("href", root + "games/");
+})();
+</script>
+</body>
+</html>

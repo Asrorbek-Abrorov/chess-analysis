@@ -1,0 +1,90 @@
+/* The games list (games/) and the page for adding a game from a PGN (games/add/). Both are drawn by js/pages/games.js. */
+.view.gpage,.view.gadd{font-family:var(--font-ui);font-weight:600;font-size:16px;line-height:1.5;padding-top:24px}
+.view.gpage h1,.view.gpage h2,.view.gpage p,.view.gadd h1,.view.gadd p{margin:0}
+.gp-head{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:20px}
+.gp-head h1{font-size:32px;font-weight:900;letter-spacing:-.02em;line-height:1.15}
+.gp-head p{color:var(--ink2);font-weight:700}
+.gp-actions{display:flex;gap:12px;flex-wrap:wrap}
+.gp-err{margin:0 0 16px;padding:12px 16px;border-radius:var(--r);font-weight:700;background:color-mix(in srgb,var(--bad) 14%,transparent);color:color-mix(in srgb,var(--bad) 75%,var(--ink))}
+
+.gp-filters{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:16px}
+.gp-chip{display:inline-flex;align-items:center;gap:7px;height:40px;padding:0 16px;border-radius:20px;font-size:14.5px;font-weight:800;background:var(--s1);box-shadow:inset 0 0 0 2px var(--line2);transition:background .12s}
+.gp-chip:hover{background:var(--s2)}
+.gp-chip[aria-pressed="true"]{background:var(--btn2);color:var(--on-btn2);box-shadow:none}
+.gp-gap{width:8px}
+.gp-search{display:flex;align-items:center;gap:8px;height:44px;width:250px;margin-left:auto;padding:0 14px;border-radius:22px;background:var(--s1);box-shadow:inset 0 0 0 2px var(--line2);color:var(--ink3)}
+.gp-search input{flex:1;min-width:0;height:100%;background:none;border:0;outline:0;font:inherit;font-weight:700;color:var(--ink)}
+.gp-search input::placeholder{color:var(--ink3);opacity:1}
+.gp-search:focus-within{box-shadow:inset 0 0 0 2px var(--focus);outline:3px solid var(--focus);outline-offset:3px}
+.gp-chip:focus-visible,.gp-link:focus-visible,.gp-back:focus-visible,.ga-side button:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+
+.gp-grid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;align-items:start}
+.gp-side{display:grid;gap:16px}
+.gp-count{padding:14px 20px 0;font-size:13.5px;font-weight:800;color:var(--ink2)}
+.gp-empty{padding:24px 20px;font-weight:700;color:var(--ink2)}
+.gp-link{display:inline-flex;align-items:center;min-height:44px;color:var(--link);font-weight:800;text-decoration:underline;text-underline-offset:4px}
+.gp-list{list-style:none;margin:0;padding:8px;display:grid;gap:2px}
+.gp-list button{display:grid;grid-template-columns:40px minmax(0,1fr) auto 104px;gap:16px;align-items:center;width:100%;min-height:64px;padding:8px 14px 8px 10px;border-radius:16px;text-align:left;transition:background .12s}
+.gp-list button:hover{background:var(--s2)}
+.gp-list .m{min-width:0}
+.gp-list .t{display:block;font-weight:900;font-size:16.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gp-list .t small{font-weight:700;font-size:13.5px;color:var(--ink3);margin-left:6px}
+.gp-list .s{display:block;font-size:13.5px;font-weight:700;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.gp-list .marks{display:flex;gap:10px;font-size:14px;font-weight:800}
+.gp-list .marks>span{display:inline-flex;align-items:center;gap:5px}
+.gp-list .marks i{width:12px;height:12px;border-radius:50%;background:var(--c)}
+.gp-list .a{display:flex;justify-content:flex-end;align-items:center;gap:8px;font-weight:900;font-size:17px;font-variant-numeric:tabular-nums}
+.gp-list .a.todo{font-size:14px;color:var(--link)}
+.gp-list button .a .bar{width:40px;height:8px;border-radius:4px;background:var(--s3);overflow:hidden;margin:0}
+.gp-list button .a .bar i{display:block;height:100%;border-radius:4px;background:var(--btn2)}
+.gp-foot{padding:8px 16px 18px}
+.gp-foot .ui-btn{width:100%}
+.gp-foot small{font-weight:700;opacity:.75}
+
+.gp-cta{padding:20px;display:grid;gap:14px;justify-items:start}
+.gp-cta h2{font-size:19px;font-weight:900}
+.gp-cta p{font-size:14.5px;font-weight:700;color:var(--ink2)}
+.gp-cta .gp-err{margin:0}
+.gp-batch-top{display:flex;gap:14px;align-items:center}
+.gp-cta>.ui-btn{width:100%}
+.gp-bar{width:100%;height:12px;border-radius:6px;background:var(--s3);overflow:hidden}
+.gp-bar i{display:block;height:100%;border-radius:6px;background:var(--btn2);transition:width .3s}
+
+/* ---------- add a game ---------- */
+.view.gadd{max-width:760px}
+.gp-back{display:inline-flex;align-items:center;gap:4px;min-height:40px;margin-bottom:6px;font-weight:800;color:var(--link);text-decoration:none}
+.ga-card{padding:20px;display:grid;gap:10px}
+.ga-label{font-weight:900;font-size:15.5px;margin-top:6px}
+.ga-card textarea{width:100%;max-width:none;min-height:220px;padding:14px 16px;border:0;border-radius:var(--r);background:var(--s2);color:var(--ink);box-shadow:inset 0 0 0 2px var(--line2);
+  font:600 15px/1.5 ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;resize:vertical}
+.ga-card textarea::placeholder{color:var(--ink3);opacity:1}
+.ga-card textarea:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.ga-hint{font-size:13.5px;font-weight:700;color:var(--ink2)}
+.ga-side{display:inline-grid;grid-template-columns:1fr 1fr;gap:8px;justify-self:start}
+.ga-side button{min-width:120px;height:44px;padding:0 18px;border-radius:22px;font-weight:800;background:var(--s1);box-shadow:inset 0 0 0 2px var(--line2);transition:background .12s}
+.ga-side button:hover{background:var(--s2)}
+.ga-side button[aria-pressed="true"]{background:var(--btn2);color:var(--on-btn2);box-shadow:none}
+.ga-card .gp-err{margin:6px 0 0}
+.ga-card .gp-actions{margin-top:10px}
+
+@media (max-width:1180px){
+  .gp-grid{grid-template-columns:minmax(0,1fr)}
+  .gp-list button{grid-template-columns:40px minmax(0,1fr) auto 92px}
+}
+@media (max-width:899px){
+  .view.gpage,.view.gadd{padding-top:14px}
+  .gp-head h1{font-size:28px}
+  .gp-head .gp-actions{width:100%}
+  .gp-actions .ui-btn{flex:1}
+  .gp-chip{height:44px}
+  .gp-gap{display:none}
+  .gp-search{width:100%;margin:0;height:48px}
+  .gp-list{padding:6px}
+  .gp-list button{grid-template-columns:40px minmax(0,1fr) auto;gap:12px;min-height:68px;padding:8px 10px 8px 8px}
+  .gp-list .marks,.gp-list .bar{display:none}
+  .ga-card{padding:16px}
+  .ga-side{justify-self:stretch}
+}
+@media (max-width:899px){
+  .gp-foot .ui-btn{white-space:normal;padding:8px 16px;line-height:1.2}
+}

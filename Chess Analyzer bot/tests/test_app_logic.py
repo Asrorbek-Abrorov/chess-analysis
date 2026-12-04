@@ -1,7 +1,7 @@
-"""Tests for the web app's analyser (index.html) and for its agreement with the bot.
+"""Tests for the web app's analyser (the files under js/) and for its agreement with the bot.
 
-The opening book is read straight out of index.html and checked with python-chess.
-The rest runs the page's own code under Node (tests/app_logic.js): no browser, no network and a
+The opening book is read straight out of the app's code and checked with python-chess.
+The rest runs the app's own code under Node (tests/app_logic.js): no browser, no network and a
 stand-in engine. Those tests are skipped when Node is not installed.
 
 Run from the bot's folder:   python -m pytest tests -q
@@ -20,7 +20,8 @@ import pytest
 from test_bot_safety import bot, fresh, run  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
-INDEX = HERE.parent.parent / "index.html"
+SITE = HERE.parent.parent                     # the folder the site is published from
+INDEX = SITE / "index.html"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="Node is not installed")
 
@@ -28,21 +29,32 @@ OPERA = ("1. e4 e5 2. Nf3 d6 3. d4 Bg4 4. dxe5 Bxf3 5. Qxf3 dxe5 6. Bc4 Nf6 7. Q
          "10. Nxb5 cxb5 11. Bxb5+ Nbd7 12. O-O-O Rd8 13. Rxd7 Rxd7 14. Rd1 Qe6 15. Bxd7+ Nxd7 16. Qb8+ Nxb8 17. Rd8#")
 
 
+def site_scripts():
+    """The app's script files in the order the page runs them, as js/manifest.js lists them."""
+    text = (SITE / "js" / "manifest.js").read_text(encoding="utf-8")
+    listed = re.search(r"var SITE_FILES = (\[.*?\]);", text, re.S)
+    start = re.search(r'var SITE_START = "([^"]+)";', text)
+    assert listed and start, "js/manifest.js does not list the site's files"
+    return json.loads(listed.group(1)) + [start.group(1)]
+
+
 def page():
-    return INDEX.read_text(encoding="utf-8")
+    """The web app's whole source as one text: the page, its stylesheet, then its scripts in running order."""
+    parts = [INDEX, SITE / "css" / "app.css"] + [SITE / "js" / name for name in site_scripts()]
+    return "\n".join(part.read_text(encoding="utf-8") for part in parts)
 
 
 def book_rows():
-    """The opening book as written in index.html: a list of (eco, name, [moves])."""
+    """The opening book as written in the app's code: a list of (eco, name, [moves])."""
     block = re.search(r"var BOOK = \[(.*?)\n\];", page(), re.S)
-    assert block, "var BOOK = [ ... ]; was not found in index.html"
+    assert block, "var BOOK = [ ... ]; was not found in the app's code"
     rows = re.findall(r'"([^"\\]*)"', block.group(1))
     return [(eco, name, moves.split(" ")) for eco, name, moves in (row.split("|") for row in rows)]
 
 
 def ask_page(job):
     """Run a job through the page's own code and return its answers."""
-    done = subprocess.run([NODE, str(HERE / "app_logic.js"), str(INDEX)], input=json.dumps(job).encode("utf-8"),
+    done = subprocess.run([NODE, str(HERE / "app_logic.js"), str(SITE)], input=json.dumps(job).encode("utf-8"),
                           capture_output=True, timeout=180)
     assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-3000:]
     return json.loads(done.stdout.decode("utf-8"))
