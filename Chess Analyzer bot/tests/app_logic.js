@@ -78,6 +78,13 @@ var fakeEngine = {
   }
 };
 box.getEngine = function () { return Promise.resolve(fakeEngine); };
+var realBatch = box.openBatch;       // the real pool, for the tests of the pool itself
+box.openBatch = function () {
+  var B = { size: 1, cancelled: false, cancel: function () { B.cancelled = true; }, close: function () {},
+    search: function (fen, go, lines) { fakeEngine.asked.push(go + (lines > 1 ? " x" + lines : "")); return fakeEngine.analyse(fen, 0, lines); } };
+  return Promise.resolve(B);
+};
+fakeEngine.asked = [];
 
 function plain(x) { return x === undefined ? null : JSON.parse(JSON.stringify(x)); }
 
@@ -190,6 +197,117 @@ async function main() {
   out.badLinks = (job.badLinks || []).map(function (h) { return box.cardFromLink(h) === null; });
   // A game with a friend: a host and a guest, each with its own copy of the game, joined by a wire that carries
   // what one sends to the other (j.cut: the numbers of the messages that get lost on the way).
+  // ----- how a game is analysed: which positions are searched, how hard, and with how many lines -----
+  out.pipeline = [];
+  for (i = 0; i < (job.pipeline || []).length; i++) {
+    var pj = job.pipeline[i], prp = box.replay(pj.pgn), asks = [], drafts = [], web = [];
+    var keyOf = function (fen) { return fen.split(" ").slice(0, 4).join(" "); };
+    vm.runInContext("cloudSeen = {}; cloudQuiet = 0; state.speed = " + JSON.stringify(pj.speed || "normal"), box);
+    var oldFetch = box.fetch, oldBatch = box.openBatch, oldLine = box.navigator.onLine;
+    if (pj.cloud) {                                            // Lichess's store, as far as this job says it goes: {position: answer}
+      box.navigator.onLine = true;
+      box.fetch = function (url) {
+        var fen = new URL(url).searchParams.get("fen"), hit = pj.cloud[keyOf(fen)];
+        web.push(prp.fens.map(keyOf).indexOf(keyOf(fen)));
+        if (hit === "fail") return Promise.reject(new Error("no connection"));
+        if (hit === "busy") return Promise.resolve({ status: 429, ok: false, json: function () { return Promise.resolve({}); } });
+        if (!hit) return Promise.resolve({ status: 404, ok: false, json: function () { return Promise.resolve({}); } });
+        return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve(hit); } });
+      };
+    }
+    box.openBatch = function () {
+      var B = { size: pj.size || 1, cancelled: false, cancel: function () { B.cancelled = true; }, close: function () { B.closed = true; },
+        search: function (fen, go, lines, lane) {
+          asks.push({ k: prp.fens.indexOf(fen), go: go, lines: lines || 1, lane: lane || 0 });
+          if (pj.stopAfter && asks.length >= pj.stopAfter) pj.stopNow = true;
+          return fakeEngine.analyse(fen, 0, lines);
+        } };
+      pj.batch = B;
+      return Promise.resolve(B);
+    };
+    var rep = null, err = "";
+    try {
+      rep = await box.analyseGame({ id: "p" + i, pgn: pj.pgn, color: pj.color, ur: 0, or: 0 }, null, function () { return !!pj.stopNow; },
+        function (d) { drafts.push({ kinds: d.kinds, acc: d.acc, draft: d.draft, wp: d.wp.length, asked: asks.length }); });
+    } catch (e) { err = String(e && e.message || e); }
+    box.fetch = oldFetch; box.openBatch = oldBatch; box.navigator.onLine = oldLine;
+    out.pipeline.push({ asks: asks, drafts: drafts, web: web, report: plain(rep), error: err, closed: !!(pj.batch && pj.batch.closed),
+      legal: prp.fens.map(function (f) { return new box.Chess(f).moves().length; }), played: prp.moves.map(function (m) { return m.from + m.to + (m.promotion || ""); }),
+      best: prp.fens.map(function (f) { return legalUci(f)[0] || ""; }), book: prp.sans.map(function (_, k) { return box.isBook(prp.sans, k + 1); }) });
+  }
+  out.cloudViews = (job.cloudViews || []).map(function (c) { return plain(box.cloudView(c.fen, c.data)); });
+  out.poolSizes = (job.poolSizes || []).map(function (nav) { var old = box.navigator; box.navigator = nav; var k = box.poolSize(); box.navigator = old; return k; });
+  // ----- the pool of engines itself, with workers that answer like an engine (job.pool: true) -----
+  if (job.pool) {
+    var made = [];
+    var FakeWorker = function () {
+      var w = this; w.got = []; w.hang = false; w.die = false; w.waiting = false; made.push(w);
+      var say = function (line) { setTimeout(function () { if (w.onmessage && !w.ended) w.onmessage({ data: line }); }, 0); };
+      w.postMessage = function (c) {
+        w.got.push(c);
+        if (c === "uci") say("uciok");
+        else if (c === "isready") say("readyok");
+        else if (c.indexOf("go ") === 0) {
+          if (w.die) { w.die = false; setTimeout(function () { if (w.onerror) w.onerror({}); }, 0); }
+          else if (w.hang) w.waiting = true;
+          else { say("info depth 7 seldepth 9 multipv 1 score cp 31 nodes 100 pv e2e4 e7e5"); say("bestmove e2e4"); }
+        } else if (c === "stop" && w.waiting) { w.waiting = false; say("info depth 3 multipv 1 score cp 5 pv d2d4"); say("bestmove d2d4"); }
+      };
+      w.terminate = function () { w.ended = true; };
+    };
+    var oldWorker = box.Worker, pause = function (ms) { return new Promise(function (y) { setTimeout(y, ms || 5); }); };
+    box.Worker = FakeWorker;
+    var P = {}, start = "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1";
+    var settle = function (p) { return p.then(function (r) { return { ok: r }; }, function (e) { return { error: String(e && e.message || e) }; }); };
+    var B1 = await realBatch();
+    P.size = B1.size; P.workers = made.length;
+    P.setup = made.map(function (w) { return w.got.filter(function (c) { return /Hash|ucinewgame/.test(c); }); });
+    var two = await Promise.all([B1.search(start, "nodes 100", 1, 0), B1.search(start, "nodes 100", 2, 1)]);
+    P.answers = plain(two);
+    P.lanes = made.map(function (w) { return w.got.filter(function (c) { return c.indexOf("go ") === 0; }).length; });
+    // a search that is running and one that waits behind it, then the batch is cancelled
+    made[0].hang = true;
+    var running = settle(B1.search(start, "nodes 5000", 1, 0)), waiting = settle(B1.search(start, "nodes 5000", 1, 0));
+    await pause(20);
+    var before = made[0].got.length;
+    B1.cancel();
+    P.cancelled = [await running, await waiting];
+    P.stopSent = made[0].got.slice(before);
+    P.after = (await settle(B1.search(start, "nodes 100", 1, 1))).error || "";
+    made[0].hang = false;
+    B1.close();
+    // the next run uses the same engines; one of them dies under a search, and the search is asked again
+    var B2 = await realBatch();
+    P.reused = made.length;
+    made[0].die = true;
+    var again = await settle(B2.search(start, "nodes 100", 1, 0));
+    P.afterDeath = { ok: !!again.ok, workers: made.length, ended: made.filter(function (w) { return w.ended; }).length };
+    // one batch's cancel does not touch another batch's search
+    var B3 = await realBatch();
+    var live = vm.runInContext("pool.engines.length", box);
+    made.forEach(function (w) { w.hang = true; });
+    var other = settle(B3.search(start, "nodes 5000", 1, 0));
+    await pause(20);
+    B2.cancel(); await pause(20);
+    P.otherStopped = made.some(function (w) { return !w.ended && w.got[w.got.length - 1] === "stop"; });
+    B3.cancel(); P.other = await other;
+    B2.close(); B3.close();
+    P.live = live;
+    // the pool is stopped under a running search (the page was put away): the search does not wait for ever,
+    // it is asked again on engines started afresh
+    made.forEach(function (w) { w.hang = true; });
+    var B4 = await realBatch(), cut = settle(B4.search(start, "nodes 5000", 1, 0));
+    await pause(20);
+    var count = made.length;
+    box.poolStop();
+    var end = await Promise.race([cut, pause(1500).then(function () { return { error: "never answered" }; })]);
+    P.afterStop = { ok: !!end.ok, error: end.error || "", fresh: made.length - count, cap: vm.runInContext("pool.cap", box) };
+    B4.close();
+    box.poolStop();
+    P.stopped = made.every(function (w) { return w.ended; });
+    box.Worker = oldWorker;
+    out.pool = P;
+  }
   out.friendBare = (job.friendBare || []).map(function (fen) { var c = new box.Chess(fen); return [box.friendBare(c, "w"), box.friendBare(c, "b")]; });
   out.friend = (job.friend || []).map(function (j) {
     var id = "abcdefghij0123456789", H = box.friendGame("host", id, j.color, j.min), G = box.friendGame("guest", id, "black", 0), t = 1000, log = [];

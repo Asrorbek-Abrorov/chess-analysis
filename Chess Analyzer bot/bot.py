@@ -586,18 +586,24 @@ async def analyse_game(pgn_text, user_color, progress=None, ratings=(0, 0)):
 
     async with ENGINE_LOCK:
         engine = await get_engine()
+        final_over = False  # the game ended on the board, so the last position was not searched
         positions = []      # one entry per position: score (White's side), engine's best line
+        only = {}           # positions with one legal move: index -> (who moves, that move). They are not searched.
         token = object()
         try:
             for index in range(len(moves) + 1):
                 # A finished game needs no engine. Draws by repetition and by the 50-move rule count at the
                 # last position only, as in the web app.
                 if board.is_game_over(claim_draw=index == len(moves)):
+                    final_over = index == len(moves)
                     if board.is_checkmate():      # the side to move has been mated
                         score = chess.engine.Mate(-1) if board.turn == chess.WHITE else chess.engine.Mate(1)
                     else:
                         score = chess.engine.Cp(0)
                     positions.append((score, []))
+                elif index < len(moves) and board.legal_moves.count() == 1:
+                    only[index] = (board.turn, moves[index])
+                    positions.append(None)
                 else:
                     info = await asyncio.wait_for(
                         engine.analyse(board, chess.engine.Limit(time=SECONDS_PER_MOVE), game=token), ENGINE_TIMEOUT)
@@ -614,6 +620,16 @@ async def analyse_game(pgn_text, user_color, progress=None, ratings=(0, 0)):
             log.error("Engine failed: %r", exc)
             await drop_engine()
             raise EngineError("Stockfish stopped unexpectedly. Try again.")
+
+    # A position with one legal move stands as the position after it does (a mate is one move further off for
+    # the side giving it). The web app does the same (carried in analyseGame), so both come to the same report.
+    for index in sorted(only, reverse=True):
+        mover, move = only[index]
+        score, pv = positions[index + 1]
+        last = final_over and index + 1 == len(moves)
+        if score.is_mate() and not last and (score.mate() > 0) == (mover == chess.WHITE):
+            score = chess.engine.Mate(score.mate() + (1 if score.mate() > 0 else -1))
+        positions[index] = (score, [move] + list(pv))
 
     # Walk through the game again and judge every move.
     board = game.board()

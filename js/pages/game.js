@@ -99,11 +99,13 @@ function renderGame() {
     { id: "ghead", cls: "g-head", html: '<div><button class="back" id="back">‹ Back</button><div class="who" role="heading" aria-level="1">' + who + '</div>' +
       '<div class="small muted">' + esc(g.opening) + (g.end && !g.local ? ', ' + dateText(g.end) : '') + '</div></div>' +
       '<div class="g-tools"><span class="badge ' + g.result + '">' + { win: "Won", draw: "Draw", loss: "Lost" }[g.result] + '</span>' +
-      (rep ? '<button class="icon-btn" id="share" aria-label="Share a picture of this move or game">' + SHARE_ICON + '</button>' : '') + '</div>' },
+      (rep && !G.refining ? '<button class="icon-btn" id="share" aria-label="Share a picture of this move or game">' + SHARE_ICON + '</button>' : '') + '</div>' },
     { stage: { fen: fen, flip: flip, o: marks, bar: rep ? { win: rep.wp[shown], meWhite: meW } : null, top: bar(!meW), bot: bar(meW) } },
     { id: "caphead", cls: "caption cap-head", html: title },
     { id: "gsay", cls: "gsay", html: coachSay(say) }
   ];
+  // (always in the list, shown only while the closer look is running: a screen keeps the same parts from one redraw to the next)
+  if (rep) parts.push({ id: "gstatus", hidden: !G.refining, html: '<p class="muted small" id="ptext">Taking a closer look at the key moments…</p><div class="progress"><i id="pbar"></i></div>' });
   if (rep) parts.push({ id: "graph", cls: "graph", html: G.cache.graph }, { id: "gphases", html: G.cache.phases });
   else parts.push({ id: "gstatus", html: G.busy ? '<p class="muted small" id="ptext">Checking every move with Stockfish…</p><div class="progress"><i id="pbar"></i></div>'
     : G.error ? '<div class="note err">' + esc(G.error) + '</div><button class="btn wide" id="retry">Try again</button>' : '' });
@@ -166,7 +168,7 @@ function renderGame() {
     if (asked && asked.kind === b.dataset.k) { G.ask = null; return renderGame(); }
     askCoach(b.dataset.k);
   };
-  if ($("#again")) $("#again").onclick = function () { window.scrollTo(0, 0); runAnalysis(); };
+  if ($("#again")) $("#again").onclick = function () { if (G.busy || G.refining) return; window.scrollTo(0, 0); runAnalysis(); };
   if ($("#playon")) $("#playon").onclick = function () { startPlay({ fen: G.fens[G.ply], color: g.color, from: { id: g.id, ply: G.ply } }); };
   if ($("#toggle")) $("#toggle").onclick = function () { G.showBest = !G.showBest; G.best = null; G.seen[i] = true; G.ask = null; renderGame(); };
   if ($("#rtry")) $("#rtry").onclick = function () { startRetry(i); };

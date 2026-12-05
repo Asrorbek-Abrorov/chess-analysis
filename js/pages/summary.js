@@ -41,6 +41,7 @@ function introHtml(G) {
       var k = count[c] || 0, M = MOVE_CLASS[c];
       return '<div class="tile' + (k ? '' : ' zero') + '"><span class="ic" style="background:' + M.c + '">' + M.t + '</span><b class="num">' + k + '</b><small>' + M.word.replace(" move", "") + '</small></div>';
     }).join("") + '</div><p class="small muted" style="margin:0 0 4px">Accuracy <b class="num">' + Math.round(rep.acc) + '%</b>' + (est.me ? ', played like <b class="num">' + est.me + '</b>' : '') + '</p>';
+    if (G.refining) html += '<p class="muted small" id="itext" style="margin:0">Taking a closer look at the key moments…</p><div class="progress"><i id="ibar"></i></div>';
   } else html += coachSay(G.error ? esc(G.error) : "Give me a moment: I’m checking every move with the engine.") +
     (G.busy ? '<p class="muted small" id="itext" style="margin:0">Checking every move with Stockfish…</p><div class="progress"><i id="ibar"></i></div>' : '');
   return html + '<button class="btn wide" id="introgo">' + (rep ? "Game review" : "Open the game") + '</button>' +

@@ -9,7 +9,14 @@ var BACKUP_ENGINE_URLS = window.BACKUP_ENGINE_URLS || [
   "https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js"
 ];
 var API = "https://api.chess.com/pub";
-var SPEEDS = { fast: 150, normal: 300, deep: 800 };      // engine milliseconds per position
+var SPEEDS = { fast: 150, normal: 300, deep: 800 };      // the three analysis speeds (the numbers were engine milliseconds per position; kept for saved settings)
+// How much the engine looks at per position when a game is analysed, in positions searched ("nodes"), so the
+// result is the same on a fast computer and a slow one: [the first look at every position, the closer look at the moves that matter]
+var SEARCH_NODES = { fast: [25000, 150000], normal: [35000, 200000], deep: [100000, 600000] };
+// Positions from the first moves of a game are looked up in Lichess's store of engine analysis before the
+// engine here is asked: only the position is sent, never a name or a game.
+var CLOUD_EVAL = window.CLOUD_EVAL === undefined ? "https://lichess.org/api/cloud-eval" : window.CLOUD_EVAL;
+var CLOUD_PLIES = 14;                                      // how far into the game positions are looked up
 // A move is classed by the winning chances it loses, in percentage points. The bands are the ones Chess.com
 // publishes for its game review: under 2 excellent, under 5 good, then inaccuracy, mistake and blunder.
 var BLUNDER = 20, MISTAKE = 10, INACCURACY = 5, EXCELLENT = 2;
