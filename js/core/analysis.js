@@ -9,29 +9,69 @@
      ph       per phase {o, m, e}: your accuracy, moves, blunders and mistakes
      acc, oppAcc, estRating {me, opp}, and the counts blunder, mistake, inaccuracy, miss, great, brilliant
    Older analyses have no v; they still open, and are replaced when the game is analysed again. */
-async function analyseGame(g, onProgress, shouldStop) {
+/* How a game is analysed.
+     First look: every position once, a small fixed amount of engine work each, shared out between the engines
+     of the pool (see openBatch). Positions from the first moves are looked up in Lichess's store of analysis
+     instead, when it has them. A position with one legal move is not searched at all: it stands exactly as
+     the position after that move does. The review can be shown as soon as this is done (onDraft).
+     Closer look: only the moves that matter get more work: the big swings, the moves near the line between
+     two classes, and the best moves that may be great or brilliant.
+   onProgress(fraction, {ply, n} or {deep: true}); shouldStop() is asked several times a second, and a yes
+   stops the engines at once; onDraft(report) gets the review made from the first look, marked draft: true. */
+async function analyseGame(g, onProgress, shouldStop, onDraft) {
   var rp = replay(g.pgn);
   if (!rp || rp.sans.length < 4) throw new UserError("This game is too short to analyse.");
-  var eng = await getEngine(), ms = SPEEDS[state.speed] || 300, n = rp.sans.length, pos = [], deep = [], meWhite = g.color === "white";
-  var stop = function () { if (shouldStop && shouldStop()) throw new UserError("Stopped."); };
+  var work = SEARCH_NODES[state.speed] || SEARCH_NODES.normal, n = rp.sans.length, meWhite = g.color === "white";
+  var B = await openBatch();
+  var watch = shouldStop ? setInterval(function () { if (shouldStop()) B.cancel(); }, 120) : 0;
+  try {
+  var stop = function () { if (B.cancelled || (shouldStop && shouldStop())) { B.cancel(); throw new UserError("Stopped."); } };
   var whiteAt = function (k) { return rp.fens[k].split(" ")[1] === "w"; };
   var uciAt = function (k) { return rp.moves[k].from + rp.moves[k].to + (rp.moves[k].promotion || ""); };
-  var look = async function (k, t, lines) {            // the engine's view of position k, always from White's side
-    var r = await eng.analyse(rp.fens[k], t, lines), s = whiteAt(k) ? 1 : -1;
+  var legal = rp.fens.map(function (fen, k) { return k < n ? new Chess(fen).moves().length : 0; });
+  var forced = function (k) { return k < n && legal[k] === 1; };                    // nothing to choose in position k
+  var real = function (k) { while (forced(k)) k++; return k; };                     // the first position from k on where there is a choice (or the last one)
+  var ended = !rp.over ? null : rp.over === "mate" ? { cp: null, mate: whiteAt(n) ? -1 : 1, pv: [] } : { cp: 0, mate: null, pv: [] };
+  var look = async function (k, go, lines, lane) {     // the engine's view of position k, always from White's side
+    var r = await B.search(rp.fens[k], go, lines, lane), s = whiteAt(k) ? 1 : -1;
     var flip = function (x) { return { cp: x.cp === null ? null : x.cp * s, mate: x.mate === null ? null : x.mate * s, pv: x.pv }; };
     var out = flip(r); if (r.alts) out.alts = r.alts.map(flip);
+    out.depth = r.depth || 0;
     return out;
   };
+  // A position with one legal move stands as the position after it does (a mate is one move further off for
+  // the side giving it). bot.py does the same, so both come to the same report.
+  var carried = function (k, next) {
+    var mate = next.mate;
+    if (mate !== null && !(k + 1 === n && ended) && (mate > 0) === whiteAt(k)) mate += mate > 0 ? 1 : -1;
+    return { cp: next.cp, mate: mate, pv: [uciAt(k)].concat(next.pv), depth: next.depth };
+  };
+  var carry = function (list) { for (var k = n - 1; k >= 0; k--) if (forced(k) && !list[k] && list[k + 1]) list[k] = carried(k, list[k + 1]); };
+  // The searches in `items` ({k, lines}), shared between the engines in runs of positions that follow each other.
+  var run = function (items, go, into, done) {
+    var per = Math.ceil(items.length / B.size) || 1, lanes = [];
+    for (var lane = 0; lane * per < items.length; lane++) lanes.push((async function (part, lane) {
+      for (var j = 0; j < part.length; j++) { stop(); into(part[j], await look(part[j].k, go, part[j].lines, lane)); done(); }
+    })(items.slice(lane * per, (lane + 1) * per), lane));
+    var all = Promise.all(lanes);
+    all.catch(function () {});
+    return all;
+  };
   var chances = function (k, p) { return whiteAt(k) ? winPct(p) : 100 - winPct(p); };      // for the side that moves in position k
+  // The views of a position: cl from Lichess's store, lo from the first look here, dp from the closer look,
+  // alt from the closer look with the two best moves side by side. pos is the first view there is of each.
+  var cl = [], lo = [], dp = [], alt = [], pos = [];
+  if (ended) cl[n] = lo[n] = dp[n] = ended;
   // A move is judged by comparing the engine's view before it with its view after it. Both views must
-  // come from an equally long look, or part of the difference is only the extra depth. pos holds the
-  // first look at every position and deep the closer look at some. The closer looks are used for a
-  // move only when both of its positions have one (or when the move is the closer look's first
-  // choice, which needs no comparison).
+  // come from the same kind of look, or part of the difference is only the extra depth. So a pair is
+  // always two closer looks, or two views from the store, or two first looks, never a mix. (When the
+  // move is the first choice of the look with two lines there is nothing to compare: it loses nothing.)
   var views = function (k) {
-    if (deep[k] && deep[k + 1]) return [deep[k], deep[k + 1]];
-    if (deep[k] && deep[k].pv[0] === uciAt(k)) return [deep[k], pos[k + 1]];
-    return [pos[k], pos[k + 1]];
+    var both = dp[k] && dp[k + 1] && !(cl[k] && cl[k + 1]);
+    if (alt[k] && alt[k].pv[0] === uciAt(k) && !(both && dp[k].pv[0] !== uciAt(k))) return [alt[k], dp[k + 1] || pos[k + 1]];
+    if (cl[k] && cl[k + 1]) return [cl[k], cl[k + 1]];           // the store looked far deeper than a closer look here
+    if (both) return [dp[k], dp[k + 1]];
+    return [lo[k], lo[k + 1]];
   };
   var dropAt = function (k) { var v = views(k); return v[0].pv[0] === uciAt(k) ? 0 : Math.max(0, chances(k, v[0]) - chances(k, v[1])); };
   var mateMissed = function (k) {
@@ -40,32 +80,45 @@ async function analyseGame(g, onProgress, shouldStop) {
   };
   var retakes = function (k) { return k > 0 && /x/.test(rp.sans[k - 1]) && rp.moves[k - 1].to === rp.moves[k].to; };
   var offers = function (k) { return offersPiece(rp.fens[k], rp.fens[k + 1], rp.moves[k].to) || uncoversPiece(rp.fens[k], rp.fens[k + 1], rp.moves[k].to); };
-  await eng.newGame();
-  // First pass: every position once. Known opening moves need less thought, and the time saved is spent below.
-  var quick = Math.max(60, Math.round(ms / 3)), saved = 0;
-  for (var i = 0; i <= n; i++) {
-    stop();
-    if (i === n && rp.over) {
-      pos.push(rp.over === "mate" ? { cp: null, mate: whiteAt(i) ? -1 : 1, pv: [] } : { cp: 0, mate: null, pv: [] });
-    } else {
-      var t = i < n && isBook(rp.sans, i + 1) ? quick : ms; saved += ms - t;
-      pos.push(await look(i, t));
-    }
-    if (onProgress) onProgress(i / n * 0.8, { ply: Math.min(i + 1, n), n: n });
-  }
-  // Second pass: a longer look, with the two best moves side by side, at the moves that matter most.
-  // Your mistakes come first (so the explanation rests on a deeper line), then your candidates for a
-  // great move, then the same for your opponent: their mistakes decide whether your next move was a miss.
-  var deepMs = Math.min(2500, ms * 2), budget = saved + n * ms * 0.15, extra = n * ms * 0.35, jobs = [];
+
+  // ----- first look -----
+  var todo = [], early = [], late = [], done = 0;
+  for (var i = 0; i <= n; i++) if (!forced(i) && !(i === n && ended)) todo.push(i);
+  var fromStart = rp.fens[0].split(" ")[0] === "rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR";
+  todo.forEach(function (k) { (fromStart && k <= CLOUD_PLIES ? early : late).push(k); });
+  var tick = function () { done++; if (onProgress) onProgress(Math.min(1, done / todo.length) * 0.7, { ply: Math.max(1, Math.min(n, Math.round(done / todo.length * n))), n: n }); };
+  var first = "nodes " + work[0], put = function (it, r) { lo[it.k] = r; }, one = function (k) { return { k: k, lines: 1 }; };
+  var lateRun = run(late.map(one), first, put, tick);
+  var found = early.length ? await cloudEvals(rp.fens, early, function () { return B.cancelled; }) : {};
+  early.forEach(function (k) { if (found[k]) cl[k] = found[k]; });
+  carry(cl);
+  // Where a move's two positions are not both in the store, both get a first look here.
+  var mine = {};
+  for (i = 0; i < n; i++) if (!(cl[i] && cl[i + 1])) { mine[real(i)] = true; mine[real(i + 1)] = true; }
+  var rest = early.filter(function (k) { return mine[k]; });
+  for (i = rest.length; i < early.length; i++) tick();
+  await Promise.all([lateRun, run(rest.map(one), first, put, tick)]);
+  stop();
+  carry(lo);
+  for (i = 0; i <= n; i++) pos[i] = cl[i] || lo[i];
+  if (onDraft) { var draft = build(); draft.draft = true; onDraft(draft); }
+
+  // ----- closer look -----
+  // Your moves come first (so the explanation of a mistake rests on a deeper line), then your candidates for
+  // a great move, then the same for your opponent: their mistakes decide whether your next move was a miss.
+  // A move that lost almost enough to change class counts too: the first look is too short to be sure of it.
+  var NEAR = 2, jobs = [];
+  var budget = Math.max(6, Math.round(n * 0.5)), extra = Math.max(4, Math.round(n * 0.2));      // in searches
   for (i = 0; i < n; i++) {
-    var own = whiteAt(i) === meWhite, d0 = dropAt(i);
-    if (d0 >= MISTAKE || mateMissed(i)) jobs.push({ i: i, bad: true, own: own, rank: (own ? 1000 : 400) + d0, cost: deepMs * 2 });
-    else if (pos[i].pv[0] === uciAt(i) && !isBook(rp.sans, i + 1) && !retakes(i)) {
+    if (forced(i)) continue;
+    var own = whiteAt(i) === meWhite, d0 = dropAt(i), lost = mateMissed(i), v0 = views(i)[0];
+    if ((d0 >= INACCURACY - NEAR || lost) && !(cl[i] && cl[i + 1])) jobs.push({ i: i, bad: true, own: own, rank: (own ? 1000 : 400) + d0 + (lost ? 100 : 0), cost: 2 });
+    else if (v0.pv[0] === uciAt(i) && !isBook(rp.sans, i + 1) && !retakes(i)) {
       // Where a side is winning anyway there is usually more than one good move. The exceptions are worth a
       // look: a move that gives material up, and the answer to a slip, which may be the only one that punishes it.
       var gives = offers(i), slipped = i > 0 && dropAt(i - 1) >= MISTAKE;
       var rank = (gives ? 500 : 0) + (slipped ? 200 : 0) + (/[x+]/.test(rp.sans[i]) ? 50 : 0);
-      if (rank && (gives || slipped || chances(i, pos[i]) < 95)) jobs.push({ i: i, bad: false, own: own, rank: own ? rank : rank / 2, cost: deepMs });
+      if (rank && (gives || slipped || chances(i, v0) < 95)) jobs.push({ i: i, bad: false, own: own, rank: own ? rank : rank / 2, cost: 1 });
     }
   }
   jobs.sort(function (a, b) { return b.rank - a.rank; });
@@ -74,20 +127,46 @@ async function analyseGame(g, onProgress, shouldStop) {
     if (!j.bad || (j.cost > budget && !(j.own && badTaken < 2))) return;      // your two worst mistakes always get their closer look
     budget -= j.cost; chosen.push(j); if (j.own) badTaken++;
   });
-  // The candidates have time of their own (and what the mistakes left over). In a game full of mistakes the
-  // mistakes would otherwise use it all, and no move could be called great or brilliant.
+  // The candidates have searches of their own (and what the mistakes left over). In a game full of mistakes the
+  // mistakes would otherwise use them all, and no move could be called great or brilliant.
   extra += Math.max(0, budget);
   jobs.forEach(function (j) { if (j.bad || j.cost > extra) return; extra -= j.cost; chosen.push(j); });
-  for (var q = 0; q < chosen.length; q++) {
-    stop();
-    var job = chosen[q], k = job.i;
-    deep[k] = await look(k, deepMs, 2);
-    // The position after the move gets the same closer look whenever the two are going to be compared.
-    if ((job.bad || deep[k].pv[0] !== uciAt(k)) && !deep[k + 1]) deep[k + 1] = k + 1 === n && rp.over ? pos[k + 1] : await look(k + 1, deepMs);
-    if (onProgress) onProgress(0.8 + 0.2 * (q + 1) / chosen.length, { deep: true });
-  }
+  // What to search: one line for the two positions of a move that is compared; two lines only where the move
+  // played is the engine's first choice, to see how much worse the next best move is.
+  var second = "nodes " + work[1], asked = 0, got = 0, queued = {}, shown = 0.7;
+  var deepen = function (items, k, lines) {
+    if (lines === 1) { k = real(k); if (dp[k] || (k === n && ended)) return; }
+    if (queued[lines + ":" + k]) return;
+    queued[lines + ":" + k] = true; items.push({ k: k, lines: lines });
+  };
+  var closer = async function (items) {
+    if (!items.length) return;
+    items.sort(function (a, b) { return a.k - b.k || a.lines - b.lines; });
+    asked += items.length;
+    await run(items, second, function (it, r) { if (it.lines === 2) alt[it.k] = r; else dp[it.k] = r; },
+      function () { got++; shown = Math.max(shown, 0.7 + 0.3 * got / asked); if (onProgress) onProgress(shown, { deep: true }); });      // never backwards, when a second round is added
+    carry(dp);
+  };
+  var round = [];
+  chosen.forEach(function (j) { if (j.bad) { deepen(round, j.i, 1); deepen(round, j.i + 1, 1); } else deepen(round, j.i, 2); });
+  await closer(round);
+  // The closer look can change its mind. A "mistake" that turns out to be the best move is looked at with two
+  // lines after all; a "best move" that is not the first choice any more gets the fair comparison of a mistake.
+  round = [];
+  chosen.forEach(function (j) {
+    var k = j.i;
+    if (j.bad) { if (dp[k] && dp[k].pv[0] === uciAt(k) && !isBook(rp.sans, k + 1) && !retakes(k)) deepen(round, k, 2); }
+    else if (alt[k] && alt[k].pv[0] !== uciAt(k) && !(cl[k] && cl[k + 1])) { deepen(round, k, 1); deepen(round, k + 1, 1); }
+  });
+  await closer(round);
+  stop();
+  return build();
+  } finally { clearInterval(watch); B.close(); }
+
+  // The report, from the views there are so far.
+  function build() {
   var phase = "o", plies = [], moments = [];
-  for (i = 0; i < n; i++) {
+  for (var i = 0; i < n; i++) {
     phase = phaseAt(rp.fens[i], phase);
     var white = whiteAt(i), v = views(i), p0 = v[0], p1 = v[1];
     var before = chances(i, p0), after = chances(i, p1);
@@ -96,7 +175,7 @@ async function analyseGame(g, onProgress, shouldStop) {
     var drop = best === played ? 0 : Math.max(0, before - after);
     var acc = Math.max(0, Math.min(100, 103.1668 * Math.exp(-0.04354 * drop) - 3.1669));
     var missedMate = mateMissed(i), slip = slipBefore(plies, i);
-    var kind = classifyMove({ drop: drop, best: best === played, missedMate: missedMate, legal: new Chess(rp.fens[i]).moves().length,
+    var kind = classifyMove({ drop: drop, best: best === played, missedMate: missedMate, legal: legal[i],
       gift: !!slip, was: slip ? 100 - slip.before : 0, before: before, after: after });
     // Brilliant: a sacrifice that works. Great: the only move that keeps the position. Both need the closer look above.
     if (kind === "best" && p0.alts && !isBook(rp.sans, i + 1) && !retakes(i)) {
@@ -107,7 +186,7 @@ async function analyseGame(g, onProgress, shouldStop) {
         if (offers(i) && after >= 45 && other < 92) kind = "brilliant";
         // Great: every other move is a mistake or worse. Simply taking a loose piece is not a great move,
         // unless leaving it would have meant standing worse.
-        else if (second && before >= 30 && before - other >= MISTAKE + 2 && other < 75 && new Chess(rp.fens[i]).moves().length >= 3 &&
+        else if (second && before >= 30 && before - other >= MISTAKE + 2 && other < 75 && legal[i] >= 3 &&
           !(/x/.test(rp.sans[i]) && exchange(gridOf(rp.fens[i]), rp.moves[i].to, white) > 0 && other >= 40)) kind = "great";
       } catch (e) {}
     }
@@ -131,7 +210,7 @@ async function analyseGame(g, onProgress, shouldStop) {
   });
   return {
     v: 2, src: "app", rules: RULES,
-    wp: pos.map(function (p, k) { p = deep[k] || p; return Math.round(meWhite ? winPct(p) : 100 - winPct(p)); }),     // your winning chances per position
+    wp: pos.map(function (p, k) { p = dp[k] || p; return Math.round(meWhite ? winPct(p) : 100 - winPct(p)); }),     // your winning chances per position
     kinds: plies.map(function (p) { return KIND_CODE[p.kind] || "-"; }).join(""),
     phases: plies.map(function (p) { return p.phase; }).join(""),
     moments: moments, ph: ph, acc: avg(mine), oppAcc: avg(theirs),
@@ -139,6 +218,7 @@ async function analyseGame(g, onProgress, shouldStop) {
     great: count(mine, "great"), brilliant: count(mine, "brilliant"),
     estRating: { me: estRating(avg(mine), mine.length, g.ur), opp: estRating(avg(theirs), theirs.length, g.or) }
   };
+  }
 }
 /* The class of one move. bot.py has the same rule (classify_move), so both give a game the same classes.
      drop: winning chances lost by the move, in points.   best: it was the engine's first choice.

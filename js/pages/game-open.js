@@ -17,7 +17,7 @@ function openGame(id, ply) {
 }
 function closeGame() { closeShare(); closeIntro(); if (leaveReview()) return; if (state.game) { state.game.closed = true; state.game = null; render(); landOnPage(); } }
 async function runAnalysis() {
-  var G = state.game; if (!G || G.busy) return;
+  var G = state.game; if (!G || G.busy || G.refining) return;
   G.busy = true; G.error = ""; G.report = null; renderGame();
   try {
     var rep = await analyseGame(G.meta, function (f, at) {
@@ -28,12 +28,28 @@ async function runAnalysis() {
         if (bar) bar.style.width = Math.round(f * 100) + "%";
         if (text && words) text.textContent = words;
       });
-    }, function () { return G.closed; });
+    }, function () { return G.closed && !G.refining; }, function (draft) {      // once the review is on show the closer look is finished even if you leave: the game is then saved analysed
+      // The first look is done: the review opens now, and the closer look at the key moments goes on behind it.
+      G.refining = true;
+      if (state.game !== G) return;
+      G.report = draft; G.busy = false; G.refining = true; G.seen = {}; G.retry = null;
+      if (draft.moments.length && !G.intro) G.ply = draft.moments[0].ply + 1;
+      renderGame(); renderIntro();
+    });
     if (G.meta.guest) { G.meta.rep = rep; G.meta.a = summaryOf(rep); }      // another player's game: kept while the app is open, never saved
-    else saveReport(G.meta, rep);
-    G.report = rep; G.seen = {}; G.retry = null;
-    if (rep.moments.length && !G.intro) G.ply = rep.moments[0].ply + 1;
-  } catch (e) { G.error = e.message || "Analysis failed."; }
-  G.busy = false;
+    else if (gameById(G.meta.id) === G.meta) saveReport(G.meta, rep);      // (still one of your games: not after signing out meanwhile)
+    // The finished review takes the place of the first one where you are: the board stays on your move, and
+    // a mistake you are trying again stays open if it is still a mistake.
+    var had = G.refining;
+    G.report = rep; G.best = null;                                // (the follow-up line on the board was the first review's)
+    if (G.showBest && !rep.moments.some(function (m) { return m.ply === G.ply - 1; })) G.showBest = false;
+    if (!had) { G.seen = {}; if (rep.moments.length && !G.intro) G.ply = rep.moments[0].ply + 1; }
+    if (!had || (G.retry && !rep.moments.some(function (m) { return m.ply === G.retry.ply; }))) G.retry = null;
+    if (G.retry) G.retry.m = rep.moments.filter(function (m) { return m.ply === G.retry.ply; })[0];
+  } catch (e) {
+    // If only the closer look failed, the first review stays (it is not saved: opening the game again analyses it again).
+    if (!G.refining) G.error = e.message || "Analysis failed.";
+  }
+  G.busy = false; G.refining = false;
   if (state.game === G) { renderGame(); renderIntro(); }
 }

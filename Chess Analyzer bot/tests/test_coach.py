@@ -415,8 +415,8 @@ def test_a_brilliant_and_a_great_move_as_chess_com_describes_them():
     assert "var second = p0.alts[1], other = second ? chances(i, second) : before;" in src
     # great: every other move is a mistake or worse; taking a loose piece counts only if leaving it meant standing worse
     assert "before - other >= MISTAKE + 2 && other < 75" in src and "exchange(gridOf(rp.fens[i]), rp.moves[i].to, white) > 0 && other >= 40)" in src
-    # these need a second look by the engine, which has time of its own even in a game full of mistakes
-    assert "extra = n * ms * 0.35" in src and "extra += Math.max(0, budget);" in src
+    # these need a second look by the engine, which has searches of its own even in a game full of mistakes
+    assert "extra = Math.max(4, Math.round(n * 0.2))" in src and "extra += Math.max(0, budget);" in src
 
 
 def test_an_analysis_remembers_which_rules_classed_it():
