@@ -13,7 +13,7 @@ import xml.etree.ElementTree as ET
 import chess
 import pytest
 
-from test_app_logic import NODE, OPERA, ask_page, page
+from test_app_logic import NODE, OPERA, SITE, ask_page, page
 
 pytestmark = pytest.mark.skipif(NODE is None, reason="Node is needed to run the page's code")
 
@@ -27,6 +27,10 @@ def fen_after(text, like_the_page=False):
         board.push_san(san)
     # the page's chess library always names the square behind a pawn that has just moved two squares
     return board.fen(en_passant="fen") if like_the_page else board.fen()
+
+
+def read_js(name):
+    return (SITE / "js" / name).read_text(encoding="utf-8")
 
 
 def brightness(colour):
@@ -153,8 +157,84 @@ def test_the_better_line_for_a_mistake_comes_from_the_stored_report():
 
 def layers(svg):
     root = ET.fromstring(svg)
-    assert root.tag == "svg" and [g.get("class") for g in root] == ["l-sq", "l-tint", "l-pc", "l-top", "l-fx"]
+    assert root.tag == "svg" and [g.get("class") for g in root] == ["l-sq", "l-tint", "l-mark", "l-pc", "l-top", "l-draw", "l-fx"]
     return {g.get("class"): g for g in root}
+
+
+def test_arrows_you_draw_stay_with_the_position_and_have_one_colour():
+    moved = fen_after("e4")
+    out = ask_page({"sketch": [
+        {"board": START},
+        {"draw": ["e2", "e4"]}, {"draw": ["g1", "f3"]}, {"draw": ["b1", "c3"]}, {"draw": ["g1", "f3"]},      # the same arrow again takes it away
+        {"board": START, "o": {"arrow": {"from": "d2", "to": "d4"}}},                # the same position drawn again (a hint was added)
+        {"board": START, "flip": True},
+        {"held": ["a2", "a4"]},
+        {"board": moved},                                                           # a move was made: the arrows are gone
+        {"board": moved}]})["sketch"]
+    assert len(layers(out[0]["svg"])["l-draw"]) == 0 and out[0]["list"] == []
+    assert out[3] == [{"from": "e2", "to": "e4"}, {"from": "g1", "to": "f3"}, {"from": "b1", "to": "c3"}]
+    assert out[4] == [{"from": "e2", "to": "e4"}, {"from": "b1", "to": "c3"}]
+    parts = layers(out[5]["svg"])
+    mine = parts["l-draw"].findall("g")
+    assert [g.get("class") for g in mine] == ["arrow", "arrow"]                     # not animated in, and no numbers
+    assert {g.get("fill") for g in mine} == {"#F0A020"} and not [g for g in mine if g.find("g") is not None]
+    assert parts["l-draw"].get("pointer-events") == "none"
+    assert [g.get("class") for g in parts["l-top"]] == ["arrow new"]                # the coach's arrow is its own, in another colour
+    assert parts["l-top"][0].get("fill") != "#F0A020"
+
+    def ends(g):
+        line = g.find("line")
+        return float(line.get("x1")), float(line.get("y1"))
+    assert ends(mine[0]) == (450.0, 650.0)                                          # from the middle of e2
+    assert ends(layers(out[6]["svg"])["l-draw"][0]) == (350.0, 150.0)               # and from Black's side
+    assert len(layers(out[8]["svg"])["l-draw"]) == 0 and out[8]["list"] == [] and out[8]["held"] == ""
+    assert len(layers(out[9]["svg"])["l-draw"]) == 0
+
+
+def test_an_arrow_being_drawn_survives_the_board_being_drawn_again():
+    out = ask_page({"sketch": [{"board": START}, {"draw": ["e2", "e4"]}, {"held": ["g1", "f3"]}, {"board": START},
+                               {"held": ["e2", "e4"]}, {"board": START}, {"held": ["d2", "d2"]}, {"board": START}]})["sketch"]
+    assert len(layers(out[3]["svg"])["l-draw"]) == 2 and out[3]["list"] == [{"from": "e2", "to": "e4"}]      # shown, not yet kept
+    assert len(layers(out[5]["svg"])["l-draw"]) == 0                                # over an arrow that is there: it would go
+    assert len(layers(out[7]["svg"])["l-draw"]) == 1                                # still on the square it started on: nothing new
+
+
+def test_a_right_click_marks_a_square_in_red_under_the_pieces():
+    moved = fen_after("e4")
+    out = ask_page({"sketch": [{"board": START}, {"mark": "e5"}, {"mark": "d5"}, {"mark": "c6"}, {"mark": "d5"},      # again: the mark goes
+                               {"board": START}, {"board": START, "flip": True}, {"board": START, "o": {"plain": True}},
+                               {"board": moved}]})["sketch"]
+    assert out[4] == ["e5", "c6"]
+    marks = layers(out[5]["svg"])["l-mark"].findall("rect")
+    assert [(r.get("x"), r.get("y")) for r in marks] == [("400", "300"), ("200", "200")]
+    assert {r.get("fill") for r in marks} == {"rgba(226,72,52,.72)"} and len(layers(out[5]["svg"])["l-draw"]) == 0
+    assert [(r.get("x"), r.get("y")) for r in layers(out[6]["svg"])["l-mark"]] == [("300", "400"), ("500", "500")]
+    assert "l-mark" not in out[7]["svg"]
+    assert len(layers(out[8]["svg"])["l-mark"]) == 0                                # a move: the marks are gone
+    src = read_js("core/board-arrows.js")
+    assert "svg.parentNode.oncontextmenu" in src                                    # not when that click takes a set move back
+    assert "sketch.list.length || sketch.marks.length" in src                       # the left button clears both
+
+
+def test_arrows_do_not_follow_you_to_another_screen():
+    src = read_js("core/paint.js")
+    assert "sketchForget();" in src[src.index("if (fresh) {"):src.index("view.innerHTML")]
+    arrows = read_js("core/board-arrows.js")
+    assert "location.pathname" in arrows and "e.buttons & 2" in arrows              # nor past the right button coming up
+
+
+def test_small_pictures_of_a_board_have_no_arrows_of_yours():
+    out = ask_page({"sketch": [{"board": START}, {"draw": ["e2", "e4"]}, {"board": START, "o": {"plain": True}}, {"board": START}]})["sketch"]
+    assert "l-draw" not in out[2]["svg"] and "#F0A020" not in out[2]["svg"]
+    assert len(layers(out[3]["svg"])["l-draw"]) == 1                                # and drawing one does not take them off the real board
+
+
+def test_the_right_button_on_the_board_draws_and_opens_no_menu():
+    src = read_js("core/board-arrows.js")
+    assert 'e.pointerType !== "mouse"' in src and "e.button !== 2" in src           # the mouse's right button only
+    menu = src[src.index('addEventListener("contextmenu"'):]
+    assert "e.preventDefault()" in menu and menu.rstrip().endswith("}, true);")     # heard before the page's own handlers
+    assert src.count("ARROW.mine") == 1 and "shiftKey" not in src and "ctrlKey" not in src and "altKey" not in src
 
 
 def test_the_board_is_drawn_in_layers_with_one_group_per_piece():

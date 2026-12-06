@@ -48,7 +48,7 @@ var MOVE_CLASS = {
 };
 var KIND_CODE = { blunder: "b", mistake: "m", inaccuracy: "i", miss: "x", forced: "f", best: "s", excellent: "e", great: "g", brilliant: "r" };      // how a class is stored in a saved analysis
 var COACH_IMG = window.COACH_IMG || (window.SITE_ROOT || "") + "chess-bot-pfp.png";      // the coach's picture, next to this page
-var ARROW = { good: "#1F9D5C", bad: "#C8402C", other: "#3F7CB8" };
+var ARROW = { good: "#1F9D5C", bad: "#C8402C", other: "#3F7CB8", mine: "#F0A020" };      // mine: the arrows you draw yourself (core/board-arrows.js)
 var PIECE_NAME = { p: "pawn", n: "knight", b: "bishop", r: "rook", q: "queen", k: "king" };
 var PIECE_VALUE = { p: 1, n: 3, b: 3, r: 5, q: 9, k: 0 };
 

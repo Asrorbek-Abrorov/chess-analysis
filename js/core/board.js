@@ -58,8 +58,8 @@ applyBoard();
 
 // o: {tints: {square: colour}, arrow: {from, to}, arrows: [{from, to, c: colour, n: step number}], dots: [squares],
 //     badge: {sq, kind}, callout: {sq, kind, text}, live: true to accept taps, plain: true for no coordinates}
-// A board is drawn in layers, bottom to top: squares, tints, pieces, marks (arrows, emblems, labels) and
-// effects. patchBoard() changes the layers of a board that is already on the screen instead of drawing a new one.
+// A board is drawn in layers, bottom to top: squares, tints, the squares you mark yourself, pieces, marks
+// (arrows, emblems, labels), the arrows you draw yourself (core/board-arrows.js) and effects. patchBoard() changes the layers of a board that is already on the screen instead of drawing a new one.
 // boardSeen: the last two positions drawn, so a move can be animated properly (the piece it takes, the
 // rook in castling), and what was drawn on top, so an arrow or emblem only animates the first time it appears.
 var boardSeen = { place: "", map: {}, prev: {}, arrows: "", badge: "" };
@@ -160,7 +160,9 @@ function boardSvg(fen, flip, o) {
   }
   return '<svg class="board' + (o.live ? " live" : "") + '" data-flip="' + (flip ? 1 : 0) + '" viewBox="0 0 800 800" role="img" aria-label="Chess board">' +
     '<g class="l-sq">' + squaresHtml(flip, o.plain) + '</g><g class="l-tint">' + tintsHtml(info, flip, o.tints || {}) + '</g>' +
-    '<g class="l-pc">' + piecesHtml(info, flip) + '</g><g class="l-top">' + topHtml(o, flip, fresh, info) + '</g><g class="l-fx"></g></svg>';
+    (o.plain ? "" : '<g class="l-mark" pointer-events="none">' + sketchKeptMarks(info.place, flip) + '</g>') +
+    '<g class="l-pc">' + piecesHtml(info, flip) + '</g><g class="l-top">' + topHtml(o, flip, fresh, info) + '</g>' +
+    (o.plain ? "" : '<g class="l-draw" pointer-events="none">' + sketchKept(info.place, flip) + '</g>') + '<g class="l-fx"></g></svg>';
 }
 /* Change a board that is on the screen into another position, without drawing it again.
    Pieces that moved slide to their new squares, a taken piece fades out under the one that takes it,
@@ -182,6 +184,9 @@ function patchBoard(svg, fen, flip, o) {
   moved = null; impactSq = o.callout && fresh.badge && !reducedMotion ? o.callout.sq : "";      // a key move lands here: its impact shows the capture
   syncPieces(svg, info, flip);
   svg.querySelector(".l-top").innerHTML = topHtml(o, flip, fresh, info);
+  var own = svg.querySelector(".l-draw"), under = svg.querySelector(".l-mark");      // your own arrows and marked squares stay while the position does
+  if (own) own.innerHTML = sketchKept(info.place, flip);
+  if (under) under.innerHTML = sketchKeptMarks(info.place, flip);
 }
 function syncPieces(svg, info, flip) {
   var layer = svg.querySelector(".l-pc"), map = info.map, have = {}, spare = [], need = [], landed = [], sq;
