@@ -134,6 +134,14 @@ async function main() {
     var rp = box.replay(b.pgn), F = box.bestFollow({ fens: rp.fens }, b.ply, b.moment);
     return F ? { kind: F.kind, ply: F.ply, sans: F.moves.map(function (m) { return m.san; }), label: [box.followLabel(F), box.followLabel({ playing: true, step: 1, moves: F.moves }), box.followLabel({ playing: false, step: F.moves.length, moves: F.moves })] } : null;
   });
+  // ----- the arrows a player draws: job.sketch is a list of steps -----
+  //   {draw: [from, to]} an arrow is drawn (again: it is taken away), {board: fen, flip} a board is drawn, {held: [from, to]} the button is still down
+  out.sketch = (job.sketch || []).map(function (st) {
+    if (st.draw) { box.sketch.list = box.sketchToggle(box.sketch.list, st.draw[0], st.draw[1]); return plain(box.sketch.list); }
+    if (st.mark) { box.sketchMark(st.mark); return plain(box.sketch.marks); }
+    if (st.held) { box.sketch.from = st.held[0]; box.sketch.to = st.held[1]; return plain(box.sketch.list); }
+    return { svg: box.boardSvg(st.board, !!st.flip, st.o), list: plain(box.sketch.list), held: box.sketch.from };
+  });
   out.boards = (job.boards || []).map(function (b) {
     var first = box.boardSvg(b.fen, !!b.flip, b.o), again = box.boardSvg(b.fen, !!b.flip, b.o);       // the second time nothing is new, so nothing is animated in
     return { first: first, again: again };

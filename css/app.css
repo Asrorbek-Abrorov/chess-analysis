@@ -258,6 +258,7 @@ svg.board.live:active{cursor:grabbing}
 svg.board .pc.held{filter:drop-shadow(0 7px 6px rgba(0,0,0,.35))}
 svg.board .arrow.new line{stroke-dasharray:1;animation:draw .22s cubic-bezier(.2,0,0,1) var(--d,0s) both}
 svg.board .arrow.new polygon{animation:fadein .12s calc(var(--d,0s) + .13s) both}
+svg.board .l-draw{opacity:.86}
 svg.board .arrow.new .num{animation:fadein .14s calc(var(--d,0s) + .08s) both}
 /* marks on a move: the emblem in the corner springs in, the square glows once, the label floats up and leaves */
 /* --at: when a key move lands (set while its impact plays), --lab: when its label slides out of the badge */

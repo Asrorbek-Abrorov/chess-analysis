@@ -22,7 +22,7 @@ function partHtml(key, p) {
 function paint(key, cls, parts) {
   var stage = $("#stage"), fresh = !stage || stage.dataset.key !== key || painted.key !== key;
   if (fresh) {
-    stopImpact();
+    stopImpact(); sketchForget();               // another screen: the arrows you drew on the last one do not come along
     painted = { key: key, html: {}, top: "", bot: "" };
     view.className = "view";
     view.innerHTML = parts.map(function (p) {
