@@ -223,29 +223,29 @@ async function analyseGame(g, onProgress, shouldStop, onDraft) {
 /* The class of one move. bot.py has the same rule (classify_move), so both give a game the same classes.
      drop: winning chances lost by the move, in points.   best: it was the engine's first choice.
      legal: how many legal moves there were.
-     gift: the opponent has just slipped (see slipBefore).   was: the mover's chances before that slip.
+     gift: the opponent's last move was a slip (see slipBefore).   was: the mover's chances before that slip.
      before: the mover's chances before this move.   after: the mover's chances after it.
    Forced: there was nothing else to play.
-   Miss: the opponent slipped and this move let the chance go. Either it left things no worse than they
-   were before the slip, or the slip had handed the mover a winning position that this move gave back
-   (Chess.com: a missed opportunity to gain a winning position, often with an equal or worse outcome).
-   A bad move that does neither is a mistake or a blunder as usual. */
+   Miss: the opponent has just slipped and this move let the chance go, in one of two ways. It is a slip
+   of the mover's own that loses MISS_MOST points at most: the chance is gone, but not much more. Or the
+   opponent's slip had handed the mover a winning position and this move gave it back, however far
+   (Chess.com: a missed opportunity to gain a winning position). A bad move straight after a slip that
+   does neither is a mistake or a blunder as usual. */
 function classifyMove(m) {
   if (m.legal === 1) return "forced";
   var kind = m.drop >= BLUNDER ? "blunder" : (m.drop >= MISTAKE || m.missedMate) ? "mistake" : m.drop >= INACCURACY ? "inaccuracy"
     : m.best ? "best" : m.drop < EXCELLENT ? "excellent" : "";
   if ((kind === "blunder" || kind === "mistake") && m.gift &&
-      (m.after >= m.was - INACCURACY || (m.was < WINNING && m.before >= WINNING))) return "miss";
+      (m.drop <= MISS_MOST || (m.was < WINNING && m.before >= WINNING))) return "miss";
   return kind;
 }
-// The opponent's slip that move i can still answer: their last move, or the one before it when both sides
-// have played sound moves since (the chance is still on the board). plies: the moves judged so far, each
-// with kind and before. Returns that move, or null. Same rule as slip_before in bot.py.
+// The opponent's slip that move i can answer: their last move, if it was a blunder, a mistake or a miss.
+// An earlier slip does not count: whoever played a sound move after it has already taken the chance.
+// plies: the moves judged so far, each with kind and before. Returns that move, or null. Same rule as
+// slip_before in bot.py.
 function slipBefore(plies, i) {
-  var bad = function (p) { return !!p && (p.kind === "blunder" || p.kind === "mistake" || p.kind === "miss"); };
-  if (bad(plies[i - 1])) return plies[i - 1];
-  if (bad(plies[i - 3]) && !bad(plies[i - 2]) && plies[i - 2].kind !== "inaccuracy") return plies[i - 3];
-  return null;
+  var p = plies[i - 1];
+  return p && (p.kind === "blunder" || p.kind === "mistake" || p.kind === "miss") ? p : null;
 }
 // Accuracy -> the rating that usually plays that accurately. Between two points the line is straight.
 var RATING_CURVE = [[0, 100], [30, 250], [50, 450], [60, 700], [70, 1000], [75, 1200], [80, 1450], [85, 1750], [90, 2100], [95, 2500], [98, 2800], [100, 3000]];

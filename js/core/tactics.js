@@ -60,9 +60,11 @@ function legalExchange(fen, sq) {
 // Does a move leave the piece it moved where taking it costs the mover more than the move itself won?
 // fenAfter is the position after the move, with the other side to move. This is the "sacrifice" half of a
 // brilliant move. A rook that takes a protected knight counts (5 given for 3, and a pawn back at most).
+// A pawn that promotes does not: what stands on the square is a new piece, and what was risked is a pawn.
 function offersPiece(fenBefore, fenAfter, to) {
-  var p = gridOf(fenAfter)[to]; if (!p || p.t === "k" || pieceWorth(p.t) < 3) return false;
-  var was = gridOf(fenBefore)[to];
+  var g0 = gridOf(fenBefore), g1 = gridOf(fenAfter), p = g1[to]; if (!p || p.t === "k" || pieceWorth(p.t) < 3) return false;
+  for (var sq in g0) if (g0[sq].t === "p" && g0[sq].w === p.w && !g1[sq]) return false;      // the piece that moved was a pawn
+  var was = g0[to];
   return legalExchange(fenAfter, to) - (was && was.w !== p.w ? pieceWorth(was.t) : 0) >= 1;
 }
 // The other way to give material up: the move uncovers another piece of the mover's, one that was safe

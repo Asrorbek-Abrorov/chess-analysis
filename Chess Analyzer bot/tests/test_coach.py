@@ -386,6 +386,7 @@ def test_what_counts_as_giving_material_up():
         {"fen": "rnbqkbnr/ppp2ppp/8/3pp3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 3", "san": "exd5"},      # a pawn is never a sacrifice
         {"fen": "r1bqkbnr/pppp1ppp/2n5/4p3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 2 3", "san": "Bc4"},    # a bishop to a safe square
         {"fen": "4r1k1/5ppp/8/8/8/4N3/4Q1PP/6K1 w - - 0 1", "san": "Nf5"},      # the knight steps aside and the queen can be taken by a rook
+        {"fen": "4rk2/3P4/8/8/8/8/8/4K3 w - - 0 1", "san": "dxe8=Q+"},          # a pawn promotes where the new queen is taken: a pawn was risked, not a queen
     ]})["sacs"]
     assert out[0] == {"offers": True, "uncovers": False}
     assert out[1] == {"offers": True, "uncovers": False}
@@ -395,10 +396,11 @@ def test_what_counts_as_giving_material_up():
     assert out[5] == {"offers": False, "uncovers": False}
     assert out[6] == {"offers": False, "uncovers": False}
     assert out[7] == {"offers": False, "uncovers": True}
+    assert out[8] == {"offers": False, "uncovers": False}
 
 
 def test_an_excellent_move_has_a_class_of_its_own():
-    out = ask_page({"grades": [[50, 50, True], [50, 49, False], [50, 48, False], [50, 45.1, False], [50, 45, False], [50, 40, False], [50, 30.1, False], [50, 30, False]],
+    out = ask_page({"grades": [[50, 50, True], [50, 49, False], [50, 48, False], [50, 43.1, False], [50, 43, False], [50, 40, False], [50, 30.1, False], [50, 30, False]],
                     "classOf": [{"sans": ["a4", "h5", "Ra3"], "kinds": "se-", "i": 1}, {"sans": ["a4", "h5", "Ra3"], "kinds": "se-", "i": 2},
                                 {"sans": ["e4", "e5"], "kinds": "ee", "i": 1}]})
     assert out["grades"] == ["best", "excellent", "good", "good", "inaccuracy", "mistake", "mistake", "blunder"]

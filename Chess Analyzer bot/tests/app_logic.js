@@ -243,6 +243,37 @@ async function main() {
       legal: prp.fens.map(function (f) { return new box.Chess(f).moves().length; }), played: prp.moves.map(function (m) { return m.from + m.to + (m.promotion || ""); }),
       best: prp.fens.map(function (f) { return legalUci(f)[0] || ""; }), book: prp.sans.map(function (_, k) { return box.isBook(prp.sans, k + 1); }) });
   }
+  // ----- the reference games: the page's analysis run again on what the site's own engine said (tests/reference_games.json) -----
+  //   answers: {position: {a: the first look, b: the closer look, c: the closer look with two lines}}
+  //   set: settings to try out for this run, {NAME: value}; they are put back afterwards
+  out.reference = [];
+  for (i = 0; i < (job.reference || []).length; i++) {
+    var rj = job.reference[i], rrp = box.replay(rj.pgn), kept = {}, refBatch = box.openBatch, judged = [], realClass = box.classifyMove;
+    var firstGo = "nodes " + vm.runInContext("SEARCH_NODES[state.speed][0]", box);
+    Object.keys(rj.set || {}).forEach(function (name) {
+      if (typeof box[name] !== "number") throw new Error("no such setting: " + name);
+      kept[name] = box[name]; box[name] = rj.set[name];
+    });
+    // what each move was classed on (the report keeps one figure a position, which is not always that pair)
+    box.classifyMove = function (m) { judged.push({ before: m.before, after: m.after, drop: m.drop }); return realClass(m); };
+    box.openBatch = function () {
+      var B = { size: 1, cancelled: false, cancel: function () { B.cancelled = true; }, close: function () {},
+        search: function (fen, go, lines) {
+          var k = rrp.fens.indexOf(fen), at = rj.answers[k] || {}, r = at[lines > 1 ? "c" : go === firstGo ? "a" : "b"];
+          if (!r) return Promise.reject(new Error("no recorded answer for position " + k));
+          r = plain(r);
+          if (!(lines > 1)) delete r.alts;
+          return Promise.resolve(r);
+        } };
+      return Promise.resolve(B);
+    };
+    var rrep = null, rerr = "";
+    try { rrep = await box.analyseGame({ id: "r" + i, pgn: rj.pgn, color: rj.color, ur: 0, or: 0 }); } catch (e) { rerr = String(e && e.message || e); }
+    box.classifyMove = realClass;
+    out.reference.push({ error: rerr, report: plain(rrep), judged: judged, classes: rrep ? rrp.sans.map(function (s, k) { return box.moveClass(rrp.sans, rrep, k); }) : [] });
+    Object.keys(kept).forEach(function (name) { box[name] = kept[name]; });
+    box.openBatch = refBatch;
+  }
   out.cloudViews = (job.cloudViews || []).map(function (c) { return plain(box.cloudView(c.fen, c.data)); });
   out.poolSizes = (job.poolSizes || []).map(function (nav) { var old = box.navigator; box.navigator = nav; var k = box.poolSize(); box.navigator = old; return k; });
   // ----- the pool of engines itself, with workers that answer like an engine (job.pool: true) -----

@@ -186,13 +186,13 @@ def test_book_moves_are_classed_as_book_and_bad_moves_keep_their_class():
 
 CASES = [
     # drop, best, missed_mate, legal, gift, was, after, before
-    # the bands Chess.com publishes: under 2 excellent, under 5 good, under 10 inaccuracy, under 20 mistake
+    # the bands: under 2 excellent, under 7 good, under 10 inaccuracy, under 20 mistake
     (0, True, False, 20, False, 0, 50, 50),          # best
     (0, False, False, 20, False, 0, 50, 50),         # excellent: not the first choice, but nothing lost
     (1.9, False, False, 20, False, 0, 50, 51.9),     # excellent
     (2, False, False, 20, False, 0, 50, 52),         # good
-    (4.9, False, False, 20, False, 0, 50, 54.9),     # good
-    (5, False, False, 20, False, 0, 50, 55),         # inaccuracy
+    (6.9, False, False, 20, False, 0, 50, 56.9),     # good
+    (7, False, False, 20, False, 0, 50, 57),         # inaccuracy
     (10, False, False, 20, False, 0, 50, 60),        # mistake
     (15, False, False, 20, False, 0, 50, 65),        # mistake
     (19.9, False, False, 20, False, 0, 50, 69.9),    # mistake
@@ -200,25 +200,30 @@ CASES = [
     (2, False, True, 20, False, 0, 90, 100),         # a missed mate is at least a mistake
     (40, False, False, 1, False, 0, 10, 50),         # forced: only one legal move, whatever the engine says
     (0, True, False, 1, False, 0, 50, 50),           # forced
-    # miss, the first way: they slipped, and you ended up no worse than before the slip
+    # miss, one way: their slip handed you a winning position, and you gave it back (however far)
     (30, False, False, 20, True, 50, 60, 90),
-    (30, False, False, 20, True, 50, 45, 75),        # exactly 5 below is still "no worse"
+    (30, False, False, 20, True, 50, 45, 75),
     (12, False, False, 20, True, 50, 70, 82),
     (2, False, True, 20, True, 40, 90, 100),         # a missed mate after their slip
-    # miss, the second way: the slip handed you a winning position, and you gave it back (however far)
     (72, False, False, 30, True, 39, 18, 90),        # 15. Nd6+ in the game the rule was checked against
-    (30, False, False, 20, True, 50, 40, 70),        # 70 is winning
-    # neither: an ordinary mistake or blunder
-    (30, False, False, 20, True, 50, 39.9, 69.9),    # the slip had not made it a winning position
-    (25, False, False, 20, True, 75, 60, 85),        # you were winning before their slip as well
+    (30, False, False, 20, True, 50, 35, 65),        # 65 is winning
+    # miss, the other way: they slipped, and your own slip straight after lost 25 points at most
+    (12, False, False, 20, True, 50, 43, 55),        # nothing was winning
+    (25, False, False, 20, True, 75, 60, 85),        # you were winning before their slip as well; 25 is still a miss
     (12, False, False, 20, True, 80, 60, 72),
+    (2, False, True, 20, True, 90, 98, 100),         # a mate they allowed and you missed, in a game you were winning anyway
+    # not a miss: an ordinary mistake or blunder
+    (30, False, False, 20, True, 50, 34.9, 64.9),    # too much lost, and the slip had not made it a winning position
+    (36, False, False, 20, True, 8, 8, 44),          # the same, though you ended up no worse than before the slip
+    (25.1, False, False, 20, True, 75, 59.9, 85),    # too much lost, and you were winning before their slip as well
     (72, False, False, 30, False, 0, 18, 90),        # nobody had slipped
     (7, False, False, 20, True, 50, 70, 77),         # an inaccuracy is never a miss
     (0, True, False, 20, True, 50, 90, 90),          # the best move is never a miss
     (30, False, False, 1, True, 50, 60, 90),         # forced wins over miss
 ]
 EXPECTED = ["best", "excellent", "excellent", "", "", "inaccuracy", "mistake", "mistake", "mistake", "blunder", "mistake",
-            "forced", "forced", "miss", "miss", "miss", "miss", "miss", "miss", "blunder", "blunder", "mistake", "blunder",
+            "forced", "forced", "miss", "miss", "miss", "miss", "miss", "miss", "miss", "miss", "miss", "miss",
+            "blunder", "blunder", "blunder", "blunder",
             "inaccuracy", "best", "forced"]
 
 # Which earlier move is "the opponent's slip" that the move about to be judged can still answer: the classes
@@ -226,10 +231,10 @@ EXPECTED = ["best", "excellent", "excellent", "", "", "inaccuracy", "mistake", "
 SLIPS = [
     (["best", "blunder"], 1),                        # their last move
     (["miss"], 0),
-    (["blunder", "best", "best"], 0),                # the move before that, with sound moves from both sides since
-    (["mistake", "excellent", ""], 0),
-    (["blunder", "best", "forced"], 0),
-    (["blunder", "inaccuracy", "best"], -1),         # you have slipped yourself since: the chance has gone
+    (["blunder", "best", "best"], -1),               # the move before that does not count: you have answered it already
+    (["mistake", "excellent", ""], -1),
+    (["blunder", "best", "forced"], -1),
+    (["blunder", "inaccuracy", "best"], -1),
     (["blunder", "mistake", "best"], -1),
     (["blunder", "best", "mistake"], 2),             # their last move comes first
     (["best", "best", "best"], -1),
@@ -243,7 +248,7 @@ def test_classes_in_the_bot():
     got = [bot.classify_move(drop, best, mate, legal, gift=gift, was=was, after=after, before=before)
            for drop, best, mate, legal, gift, was, after, before in CASES]
     assert got == EXPECTED
-    assert (bot.BLUNDER, bot.MISTAKE, bot.INACCURACY, bot.EXCELLENT) == (20, 10, 5, 2)      # the published bands
+    assert (bot.BLUNDER, bot.MISTAKE, bot.INACCURACY, bot.EXCELLENT) == (20, 10, 7, 2)      # the bands (see bot.py for why 7)
     for kinds, where in SLIPS:
         plies = [{"kind": kind, "before": 50} for kind in kinds]
         slip = bot.slip_before(plies, len(plies))
@@ -286,8 +291,7 @@ def test_a_miss_is_counted_and_listed_as_a_moment(monkeypatch):
         for m in report["moments"]:
             if m["kind"] == "miss":
                 found = True
-                # the opponent had just slipped: with their last move, or the one before it
-                assert report["kinds"][m["ply"] - 1] in "bmx" or (m["ply"] >= 3 and report["kinds"][m["ply"] - 3] in "bmx")
+                assert report["kinds"][m["ply"] - 1] in "bmx"          # the opponent had just slipped
     assert found, "none of the test games has a miss; pick other seeds"
 
 
