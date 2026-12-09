@@ -72,7 +72,7 @@ async function drillMove(move) {
         var eng = await getEngine(), after = await eng.analyse(c.fen(), 400);
         if (state.train !== D) return;
         var drop = Math.max(0, winPct(base) - (100 - winPct(after)));
-        fb.verdict = drop < 4 ? "good" : drop < 10 ? "inaccuracy" : "mistake"; D.hint = after.pv[0] || "";
+        fb.verdict = drop < INACCURACY ? "good" : drop < MISTAKE ? "inaccuracy" : "mistake"; D.hint = after.pv[0] || "";
       } catch (e) {}
     }
   }

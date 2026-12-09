@@ -70,7 +70,7 @@ async function whyMove(eng, G, i) {
     if (reply) { html += " Their best reply is <b>" + esc(replySan) + "</b>."; arrows.push({ from: reply.from, to: reply.to, c: ARROW.other }); }
   } else if (mine) {
     var drop = B ? Math.max(0, winPct(A) - (100 - winPct(B))) : 0;
-    if (drop < 4 || !B) html = "<b>" + esc(san) + "</b> is fine. The engine prefers <b>" + esc(bestSan) + "</b>, but there is very little in it.";
+    if (drop < INACCURACY || !B) html = "<b>" + esc(san) + "</b> is fine. The engine prefers <b>" + esc(bestSan) + "</b>, but there is very little in it.";
     else {
       var ex = explain(fenB, uci, A.pv, B.pv, toW(A, sg), toW(B, -sg), meWhite, 0, bestSan);
       html = esc(ex.why) + (ex.why.indexOf(bestSan) >= 0 ? "" : " The engine prefers <b>" + esc(bestSan) + "</b>.") + " That is about " + Math.round(winPct(A)) + "% for you instead of " + Math.round(100 - winPct(B)) + "%.";

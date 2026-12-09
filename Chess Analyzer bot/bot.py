@@ -100,11 +100,14 @@ WEBAPP_URL = "https://asrorbek-abrorov.github.io/chess-analysis/"
 BOT_APP_LINK = ""
 
 # A move is judged by how much it lowers your winning chances (in percentage points).
-# A move is classed by the winning chances it loses, in percentage points. The bands are the ones Chess.com
-# publishes for its game review: under 2 excellent, under 5 good, then inaccuracy, mistake and blunder.
-BLUNDER, MISTAKE, INACCURACY, EXCELLENT = 20, 10, 5, 2
-WINNING = 70        # chances from which a position counts as winning (see classify_move)
-RULES = 2           # goes up when the rules for classing moves change; the web app has the same number
+# A move is classed by the winning chances it loses, in percentage points: under 2 excellent, under 7 good,
+# then inaccuracy, mistake and blunder. Mistake and blunder start where Chess.com says its game review puts
+# them. An inaccuracy starts at 7, not at Chess.com's 5: measured on real games against another review
+# (tests/test_reference_labels.py), moves that lose 5 or 6 are ordinary moves far more often than not.
+BLUNDER, MISTAKE, INACCURACY, EXCELLENT = 20, 10, 7, 2
+WINNING = 65        # chances from which a position counts as winning (see classify_move)
+MISS_MOST = 25      # a slip straight after the opponent's that loses no more than this is a miss
+RULES = 3           # goes up when the rules for classing moves change; the web app has the same number
 
 # ----------------------------------------------------------------------------
 # Internals
@@ -452,39 +455,35 @@ BAD_KINDS = ("blunder", "mistake", "miss")
 
 
 def classify_move(drop, best, missed_mate=False, legal=2, gift=False, was=0.0, after=0.0, before=0.0):
-    """The class of one move. The web app has the same rule (classifyMove in index.html).
+    """The class of one move. The web app has the same rule (classifyMove in js/core/analysis.js).
     drop: winning chances lost by the move, in points.   best: it was the engine's first choice.
     legal: how many legal moves there were.
-    gift: the opponent has just slipped (see slip_before).   was: the mover's chances before that slip.
+    gift: the opponent's last move was a slip (see slip_before).   was: the mover's chances before that slip.
     before: the mover's chances before this move.   after: the mover's chances after it.
 
     Forced: there was nothing else to play.
-    Miss: the opponent slipped and this move let the chance go. Either it left things no worse than
-    they were before the slip, or the slip had handed the mover a winning position that this move gave
-    back (Chess.com: a missed opportunity to gain a winning position, often with an equal or worse
-    outcome). A bad move that does neither is a mistake or a blunder as usual."""
+    Miss: the opponent has just slipped and this move let the chance go, in one of two ways. It is a
+    slip of the mover's own that loses MISS_MOST points at most: the chance is gone, but not much more.
+    Or the opponent's slip had handed the mover a winning position and this move gave it back, however
+    far (Chess.com: a missed opportunity to gain a winning position). A bad move straight after a slip
+    that does neither is a mistake or a blunder as usual."""
     if legal == 1:
         return "forced"
     kind = ("blunder" if drop >= BLUNDER else "mistake" if drop >= MISTAKE or missed_mate
             else "inaccuracy" if drop >= INACCURACY else "best" if best
             else "excellent" if drop < EXCELLENT else "")
-    if kind in ("blunder", "mistake") and gift and (after >= was - INACCURACY or (was < WINNING <= before)):
+    if kind in ("blunder", "mistake") and gift and (drop <= MISS_MOST or was < WINNING <= before):
         return "miss"
     return kind
 
 
 def slip_before(plies, index):
-    """The opponent's slip that move `index` can still answer: their last move, or the one before it
-    when both sides have played sound moves since (the chance is still on the board). plies: the moves
-    judged so far, each with "kind" and "before". Returns that move, or None. Same rule as slipBefore
-    in index.html."""
-    at = lambda k: plies[k] if 0 <= k < len(plies) else None
-    bad = lambda p: bool(p) and p["kind"] in BAD_KINDS
-    if bad(at(index - 1)):
-        return at(index - 1)
-    if bad(at(index - 3)) and not bad(at(index - 2)) and at(index - 2)["kind"] != "inaccuracy":
-        return at(index - 3)
-    return None
+    """The opponent's slip that move `index` can answer: their last move, if it was a blunder, a
+    mistake or a miss. An earlier slip does not count: whoever played a sound move after it has already
+    taken the chance. plies: the moves judged so far, each with "kind" and "before". Returns that move,
+    or None. Same rule as slipBefore in the web app (js/core/analysis.js)."""
+    last = plies[index - 1] if 0 < index <= len(plies) else None
+    return last if last and last["kind"] in BAD_KINDS else None
 
 
 # Accuracy -> the rating that usually plays that accurately. Between two points the line is straight.

@@ -17,11 +17,14 @@ var SEARCH_NODES = { fast: [25000, 150000], normal: [35000, 200000], deep: [1000
 // engine here is asked: only the position is sent, never a name or a game.
 var CLOUD_EVAL = window.CLOUD_EVAL === undefined ? "https://lichess.org/api/cloud-eval" : window.CLOUD_EVAL;
 var CLOUD_PLIES = 14;                                      // how far into the game positions are looked up
-// A move is classed by the winning chances it loses, in percentage points. The bands are the ones Chess.com
-// publishes for its game review: under 2 excellent, under 5 good, then inaccuracy, mistake and blunder.
-var BLUNDER = 20, MISTAKE = 10, INACCURACY = 5, EXCELLENT = 2;
-var WINNING = 70;                                          // chances from which a position counts as winning (see classifyMove)
-var RULES = 2;                                             // goes up when the rules for classing moves change; an analysis remembers its number
+// A move is classed by the winning chances it loses, in percentage points: under 2 excellent, under 7 good,
+// then inaccuracy, mistake and blunder. Mistake and blunder start where Chess.com says its game review puts
+// them. An inaccuracy starts at 7, not at Chess.com's 5: measured on real games against another review
+// (tests/test_reference_labels.py), moves that lose 5 or 6 are ordinary moves far more often than not.
+var BLUNDER = 20, MISTAKE = 10, INACCURACY = 7, EXCELLENT = 2;
+var WINNING = 65;                                          // chances from which a position counts as winning (see classifyMove)
+var MISS_MOST = 25;                                        // a slip straight after the opponent's that loses no more than this is a miss
+var RULES = 3;                                             // goes up when the rules for classing moves change; an analysis remembers its number
 var MONTHS_PER_LOAD = 3;
 var TRAIN_DAYS = [1, 3, 7, 16, 35];                        // a solved position comes back after this many days
 var PUZZLES_PER_SESSION = 12;
