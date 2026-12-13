@@ -61,6 +61,64 @@ function habitSection() {
     return '<li class="row"><div class="row-top"><span class="name">' + MISTAKE_GROUPS[k].name + '</span><span class="val">' + pct(n[k], total) + '</span></div><div class="bar"><i style="width:' + n[k] / n[keys[0]] * 100 + '%;background:var(--warn)"></i></div></li>';
   }).join("") + '</ul><div class="note">' + MISTAKE_GROUPS[keys[0]].tip + '</div>';
 }
+// Your rating after each game in one time control, oldest first, with what the chart says about it.
+// Chess.com gives the rating you had when the game ended, so each point is the rating that game left you with.
+function ratingSeries(games, tc) {
+  var pts = games.filter(function (g) { return !g.local && g.tc === tc && g.ur > 0 && g.end > 0; })
+    .sort(function (a, b) { return a.end - b.end; }).map(function (g) { return { t: g.end, r: g.ur }; });
+  if (!pts.length) return null;
+  var rs = pts.map(function (p) { return p.r; }), last = pts[pts.length - 1];
+  var hi = Math.max.apply(null, rs), lo = Math.min.apply(null, rs), month = last.t - 30 * 86400;
+  var before = pts.filter(function (p) { return p.t <= month; }).pop();
+  var peakAt = pts.filter(function (p) { return p.r === hi; }).pop().t;
+  return { pts: pts, now: last.r, hi: hi, lo: lo, peakAt: peakAt, month: before ? last.r - before.r : null, from: pts[0].t, to: last.t };
+}
+// The time controls worth a chart: at least 3 rated games, the most played first.
+function ratingKinds(games) {
+  var n = {}; games.forEach(function (g) { if (!g.local && g.ur > 0 && g.end > 0) n[g.tc] = (n[g.tc] || 0) + 1; });
+  return Object.keys(n).filter(function (t) { return n[t] >= 3; }).sort(function (a, b) { return n[b] - n[a]; });
+}
+// An SVG line of the ratings. It stretches to the width of the screen, so it carries no text of its own.
+function ratingChart(s) {
+  var W = 320, H = 120, pad = 6, span = Math.max(s.hi - s.lo, 20), mid = (s.hi + s.lo) / 2, lo = mid - span / 2 - span * 0.08, hi = mid + span / 2 + span * 0.08;
+  var pts = s.pts, step = Math.ceil(pts.length / 300);
+  if (step > 1) pts = pts.filter(function (p, i) { return i % step === 0 || i === pts.length - 1; });
+  var t0 = s.from, t1 = s.to > s.from ? s.to : s.from + 1;
+  var xy = pts.map(function (p, i) {
+    var x = pts.length === 1 ? W / 2 : pad + (W - 2 * pad) * (s.to > s.from ? (p.t - t0) / (t1 - t0) : i / (pts.length - 1));
+    return x.toFixed(1) + "," + (pad + (H - 2 * pad) * (hi - p.r) / (hi - lo)).toFixed(1);
+  });
+  var end = xy[xy.length - 1].split(",");
+  return '<svg class="rchart" viewBox="0 0 ' + W + ' ' + H + '" preserveAspectRatio="none" role="img" aria-label="Rating from ' + pts[0].r + ' to ' + s.now + '">' +
+    '<polygon class="rchart-fill" points="' + xy[0].split(",")[0] + ',' + H + ' ' + xy.join(" ") + ' ' + end[0] + ',' + H + '"/>' +
+    '<polyline class="rchart-line" points="' + xy.join(" ") + '"/></svg>';
+}
+function shortDate(t) { return new Date(t * 1000).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }); }
+function ratingBody(s) {
+  var change = s.month === null ? "" : s.month === 0 ? "No change in the last 30 days." : (s.month > 0 ? "Up " : "Down ") + Math.abs(s.month) + " in the last 30 days.";
+  return '<p><b class="num" style="font-size:19px">' + s.now + '</b> now. ' + change + '</p>' + ratingChart(s) +
+    '<div class="rchart-axis small muted"><span>' + shortDate(s.from) + '</span><span>' + shortDate(s.to) + '</span></div>' +
+    '<p class="small muted">Highest ' + s.hi + ' on ' + shortDate(s.peakAt) + ', lowest ' + s.lo + ', over ' + plural(s.pts.length, "game") + '.</p>';
+}
+var ratingTc = "";
+function ratingSection(all) {
+  var kinds = ratingKinds(all); if (!kinds.length) return "";
+  if (kinds.indexOf(ratingTc) < 0) ratingTc = kinds[0];
+  var cap = function (t) { return t.charAt(0).toUpperCase() + t.slice(1); };
+  return '<h2>Your rating</h2>' + (kinds.length > 1 ? '<div class="seg" id="rtc">' + kinds.map(function (t) {
+    return '<button data-tc="' + esc(t) + '" aria-pressed="' + (t === ratingTc) + '">' + esc(cap(t)) + '</button>'; }).join("") + '</div>' : '<p class="muted">' + esc(cap(kinds[0])) + '</p>') +
+    '<div id="rbody">' + ratingBody(ratingSeries(all, ratingTc)) + '</div>';
+}
+function wireRating(all) {
+  var seg = $("#rtc"); if (!seg) return;
+  Array.prototype.forEach.call(seg.querySelectorAll("button"), function (b) {
+    b.onclick = function () {
+      ratingTc = b.getAttribute("data-tc");
+      Array.prototype.forEach.call(seg.querySelectorAll("button"), function (o) { o.setAttribute("aria-pressed", String(o === b)); });
+      $("#rbody").innerHTML = ratingBody(ratingSeries(all, ratingTc));
+    };
+  });
+}
 function renderStats() {
   var all = state.games.filter(function (g) { return !g.local; }), n = all.length;
   var c = function (f) { return all.filter(f).length; };
@@ -76,7 +134,7 @@ function renderStats() {
     Object.keys(tcs).sort(function (a, b) { return tcs[b] - tcs[a]; }).forEach(function (t) {
       html += statRow(t.charAt(0).toUpperCase() + t.slice(1), c(function (g) { return g.tc === t && g.result === "win"; }), tcs[t], plural(tcs[t], "game"));
     });
-    html += '</ul>';
+    html += '</ul>' + ratingSection(all);
     if (l) {
       var ends = lossEnds(all).ends;
       html += '<h2>How your losses end</h2><ul class="rows">' + Object.keys(ends).sort(function (a, b) { return ends[b] - ends[a]; }).slice(0, 4).map(function (k) {
@@ -115,6 +173,7 @@ function renderStats() {
   else if (left) html += (batch.error ? '<div class="note err">' + esc(batch.error) + '</div>' : '') + '<button class="btn wide" id="bgo">Analyse ' + Math.min(10, left) + ' more ' + (Math.min(10, left) === 1 ? "game" : "games") + '</button>';
   html += '<p class="small muted" style="margin-top:26px">The analysis depth, sounds, board colours and your username are in <a class="link" href="' + esc(sectionUrl("settings")) + '" data-sec="settings">Settings</a>.</p>';
   view.className = "view"; view.innerHTML = html;
+  wireRating(all);
   if ($("#bgo")) $("#bgo").onclick = runBatch;
   if ($("#bstop")) $("#bstop").onclick = function () { batch.stop = true; this.disabled = true; this.textContent = "Stopping…"; };
 }

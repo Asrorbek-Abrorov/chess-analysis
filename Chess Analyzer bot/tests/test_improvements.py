@@ -111,3 +111,45 @@ def test_every_analysed_game_says_how_to_punish_the_opponents_slips():
     for e in report["opp"]:
         assert e["ply"] % 2 == 1 and report["kinds"][e["ply"]] in "bm"       # only Black's (the opponent's) blunders and mistakes
         assert e["bestSan"] and e["line"].startswith(str(e["ply"] // 2 + 2) + ". " + e["bestSan"])
+
+
+# ---------- the rating chart on Stats ----------
+
+DAY = 86400
+
+
+def rated(n, tc, rating, end):
+    return {"id": f"g{n}", "tc": tc, "ur": rating, "end": end, "result": "win", "color": "white"}
+
+
+def test_the_rating_line_follows_one_time_control_in_date_order():
+    now = 1_800_000_000
+    games = [rated(1, "blitz", 1000, now - 40 * DAY), rated(2, "blitz", 1100, now), rated(3, "blitz", 1050, now - 10 * DAY),
+             rated(4, "rapid", 1500, now - 5 * DAY), rated(5, "blitz", 0, now - DAY), {**rated(6, "blitz", 1300, now - 2 * DAY), "local": 1}]
+    s, none = ask_page({"calls": [["ratingSeries", games, "blitz"], ["ratingSeries", games, "bullet"]]})["calls"]
+    assert [p["r"] for p in s["pts"]] == [1000, 1050, 1100]          # oldest first; unrated and local games left out
+    assert (s["now"], s["hi"], s["lo"], s["peakAt"]) == (1100, 1100, 1000, now)
+    assert s["month"] == 100                                           # 1100 now against 1000 more than 30 days ago
+    assert none is None
+
+
+def test_the_rating_change_is_left_out_when_no_game_is_a_month_old():
+    now = 1_800_000_000
+    s = ask_page({"calls": [["ratingSeries", [rated(1, "blitz", 900, now - DAY), rated(2, "blitz", 950, now)], "blitz"]]})["calls"][0]
+    assert s["month"] is None
+
+
+def test_only_time_controls_with_three_rated_games_get_a_chart_most_played_first():
+    games = [rated(i, "blitz", 1000, 1 + i) for i in range(3)] + [rated(10 + i, "rapid", 1200, 1 + i) for i in range(5)] + \
+            [rated(20 + i, "bullet", 800, 1 + i) for i in range(2)]
+    assert ask_page({"calls": [["ratingKinds", games]]})["calls"][0] == ["rapid", "blitz"]
+
+
+def test_the_chart_draws_every_game_and_thins_out_very_long_histories():
+    short = ask_page({"calls": [["ratingSeries", [rated(i, "blitz", 1000 + i, 1000 + i * DAY) for i in range(5)], "blitz"]]})["calls"][0]
+    long = ask_page({"calls": [["ratingSeries", [rated(i, "blitz", 1000 + i % 50, 1000 + i * 600) for i in range(1000)], "blitz"]]})["calls"][0]
+    svg_short, svg_long = ask_page({"calls": [["ratingChart", short], ["ratingChart", long]]})["calls"]
+    count = lambda svg: len(svg.split('class="rchart-line" points="')[1].split('"')[0].split())
+    assert count(svg_short) == 5
+    assert count(svg_long) <= 301
+    assert svg_short.startswith("<svg") and "Rating from 1000 to 1004" in svg_short
