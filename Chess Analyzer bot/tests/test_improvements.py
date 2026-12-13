@@ -122,6 +122,7 @@ def rated(n, tc, rating, end):
     return {"id": f"g{n}", "tc": tc, "ur": rating, "end": end, "result": "win", "color": "white"}
 
 
+@needs_node
 def test_the_rating_line_follows_one_time_control_in_date_order():
     now = 1_800_000_000
     games = [rated(1, "blitz", 1000, now - 40 * DAY), rated(2, "blitz", 1100, now), rated(3, "blitz", 1050, now - 10 * DAY),
@@ -133,18 +134,21 @@ def test_the_rating_line_follows_one_time_control_in_date_order():
     assert none is None
 
 
+@needs_node
 def test_the_rating_change_is_left_out_when_no_game_is_a_month_old():
     now = 1_800_000_000
     s = ask_page({"calls": [["ratingSeries", [rated(1, "blitz", 900, now - DAY), rated(2, "blitz", 950, now)], "blitz"]]})["calls"][0]
     assert s["month"] is None
 
 
+@needs_node
 def test_only_time_controls_with_three_rated_games_get_a_chart_most_played_first():
     games = [rated(i, "blitz", 1000, 1 + i) for i in range(3)] + [rated(10 + i, "rapid", 1200, 1 + i) for i in range(5)] + \
             [rated(20 + i, "bullet", 800, 1 + i) for i in range(2)]
     assert ask_page({"calls": [["ratingKinds", games]]})["calls"][0] == ["rapid", "blitz"]
 
 
+@needs_node
 def test_the_chart_draws_every_game_and_thins_out_very_long_histories():
     short = ask_page({"calls": [["ratingSeries", [rated(i, "blitz", 1000 + i, 1000 + i * DAY) for i in range(5)], "blitz"]]})["calls"][0]
     long = ask_page({"calls": [["ratingSeries", [rated(i, "blitz", 1000 + i % 50, 1000 + i * 600) for i in range(1000)], "blitz"]]})["calls"][0]
@@ -153,3 +157,64 @@ def test_the_chart_draws_every_game_and_thins_out_very_long_histories():
     assert count(svg_short) == 5
     assert count(svg_long) <= 301
     assert svg_short.startswith("<svg") and "Rating from 1000 to 1004" in svg_short
+
+
+# ---------- opening names and scores ----------
+
+SLUGS = {
+    "Queens-Gambit-Declined-Marshall-Defense-3...dxc4": ("Queen’s Gambit Declined Marshall Defense", "Queen’s Gambit Declined"),
+    "Caro-Kann-Defense-Advance-Variation-3...Bf5": ("Caro-Kann Defense Advance Variation", "Caro-Kann Defense"),
+    "Kings-Pawn-Opening-2.Nf3": ("King’s Pawn Opening", "King’s Pawn Opening"),
+    "Bishops-Opening": ("Bishop’s Opening", "Bishop’s Opening"),
+    "Alekhines-Defense-Scandinavian-Variation": ("Alekhine’s Defense Scandinavian Variation", "Alekhine’s Defense"),
+    "Nimzo-Indian-Defense-Rubinstein-Variation": ("Nimzo-Indian Defense Rubinstein Variation", "Nimzo-Indian Defense"),
+    "Semi-Slav-Defense-Meran-Variation": ("Semi-Slav Defense Meran Variation", "Semi-Slav Defense"),
+    "Sicilian-Defense-Smith-Morra-Gambit-Accepted": ("Sicilian Defense Smith-Morra Gambit Accepted", "Sicilian Defense"),
+    "Sicilian-Defense-Hyper-Accelerated-Dragon": ("Sicilian Defense Hyper-Accelerated Dragon", "Sicilian Defense"),
+    "Petrovs-Defense": ("Petrov’s Defense", "Petrov’s Defense"),
+    "Italian-Game-Two-Knights-Defense": ("Italian Game Two Knights Defense", "Italian Game"),
+    "St-George-Defense": ("St. George Defense", "St. George Defense"),
+}
+URL = "https://www.chess.com/openings/"
+
+
+def test_the_bot_puts_apostrophes_and_hyphens_back_in_opening_names():
+    for slug, names in SLUGS.items():
+        assert bot.opening_names(URL + slug) == names, slug
+    assert bot.opening_names("") == ("Unknown", "Unknown")
+
+
+@needs_node
+def test_the_page_names_openings_exactly_as_the_bot_does():
+    out = ask_page({"calls": [["openingNames", URL + slug] for slug in SLUGS]})["calls"]
+    assert [tuple(o) for o in out] == list(SLUGS.values())
+
+
+def test_tidying_a_name_twice_changes_nothing():
+    for opening, family in SLUGS.values():
+        assert bot.tidy_opening(opening) == opening and bot.tidy_opening(family) == family
+
+
+def test_opening_names_saved_by_an_older_bot_are_tidied_when_it_starts(tmp_path):
+    db = bot.open_db(tmp_path / "old.db")
+    with db:
+        db.execute("INSERT INTO games (user_id, url, end_time, color, result, result_code, opponent, time_class, opening, family, pgn) "
+                   "VALUES (1, 'u1', 1, 'white', 'win', 'win', 'bob', 'blitz', 'Queens Gambit Declined', 'Queens Gambit Declined', '1. d4')")
+    db.close()
+    again = bot.open_db(tmp_path / "old.db")
+    assert tuple(again.execute("SELECT opening, family FROM games").fetchone()) == ("Queen’s Gambit Declined", "Queen’s Gambit Declined")
+    again.close()
+
+
+@needs_node
+def test_the_page_tidies_opening_names_it_saved_before():
+    old = [{"id": "a", "code": "win", "opening": "Caro Kann Defense Advance Variation", "family": "Caro Kann Defense"}]
+    out = ask_page({"calls": [["cleanGames", old]]})["calls"][0]
+    assert (out[0]["opening"], out[0]["family"]) == ("Caro-Kann Defense Advance Variation", "Caro-Kann Defense")
+
+
+@needs_node
+def test_an_opening_with_only_draws_scores_half_not_nothing():
+    row = {"family": "London System", "n": 2, "win": 0, "draw": 2, "loss": 0}
+    html = ask_page({"calls": [["familyRow", row, False]]})["calls"][0]
+    assert '<span class="val">50%</span>' in html

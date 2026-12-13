@@ -63,12 +63,14 @@ function cleanGames(list) {
     if (!g || !g.id || VOID_CODES.indexOf(g.code) >= 0) return;
     if (seen[g.id]) { if (g.a && !seen[g.id].a) seen[g.id].a = g.a; return; }
     seen[g.id] = g; clean.push(g);
+    var o = tidyOpening(g.opening), f = tidyOpening(g.family);       // names saved before they were tidied
+    if (o !== g.opening || f !== g.family) { g.opening = o; g.family = f; clean.tidied = true; }
   });
   return clean;
 }
 (function () {
   var clean = cleanGames(state.games);
-  if (clean.length !== state.games.length) { state.games = clean; store.set("games", clean); }
+  if (clean.length !== state.games.length || clean.tidied) { delete clean.tidied; state.games = clean; store.set("games", clean); }
 })();
 function saveGames() { return store.set("games", state.games); }
 /* The site is open in another tab too, and that tab saved something. Take it in, so this tab does not later write

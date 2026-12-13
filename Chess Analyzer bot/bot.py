@@ -145,6 +145,25 @@ except ValueError:      # a typo here must not silently open the bot to everyone
     raise SystemExit("The ALLOWED_IDS setting must be Telegram IDs (numbers) separated by commas.")
 
 
+# Chess.com's opening URLs lose apostrophes and hyphens ("Queens Gambit", "Caro Kann"): put them back.
+# The page has the same lists (js/core/settings.js); a test checks the two agree.
+OPENING_WORDS = {"Queens": "Queen’s", "Kings": "King’s", "Bishops": "Bishop’s", "Alekhines": "Alekhine’s", "Petrovs": "Petrov’s",
+                 "Petroffs": "Petroff’s", "Owens": "Owen’s", "Birds": "Bird’s", "Anderssens": "Anderssen’s", "Vant": "Van’t", "St": "St."}
+OPENING_PAIRS = ["Caro Kann", "Nimzo Indian", "Bogo Indian", "Nimzo Larsen", "Nimzowitsch Larsen", "Smith Morra", "Blackmar Diemer",
+                 "Richter Rauzer", "Panov Botvinnik", "Schliemann Jaenisch", "Colle Zukertort", "Bronstein Larsen", "Hennig Schara",
+                 "Wilkes Barre", "Mieses Kotroc", "Rapport Jobava", "Sozin Velimirovic", "Lasker Simul"]
+
+
+def tidy_opening(name):
+    """'Queens Gambit Declined' -> 'Queen’s Gambit Declined', 'Caro Kann Defense' -> 'Caro-Kann Defense'."""
+    if not name:
+        return name
+    name = " ".join(OPENING_WORDS.get(w, w) for w in name.split(" "))
+    for pair in OPENING_PAIRS:
+        name = name.replace(pair, pair.replace(" ", "-", 1))
+    return re.sub(r"\b(Semi|Anti|Neo|Hyper|Pseudo) (?=[A-Z])", r"\1-", name)
+
+
 def open_db(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
@@ -195,6 +214,11 @@ def open_db(path):
             db.execute("ALTER TABLE users ADD COLUMN last_notified_end INTEGER NOT NULL DEFAULT 0")
         # Aborted games stored by an earlier version were counted as losses. They are not games at all.
         db.execute("DELETE FROM games WHERE result_code IN (%s)" % ",".join("?" * len(VOID_CODES)), sorted(VOID_CODES))
+        # Opening names stored before they were tidied ("Queens Gambit" -> "Queen’s Gambit").
+        for col in ("opening", "family"):
+            for (old,) in db.execute(f"SELECT DISTINCT {col} FROM games").fetchall():
+                if tidy_opening(old) != old:
+                    db.execute(f"UPDATE games SET {col} = ? WHERE {col} = ?", (tidy_opening(old), old))
     return db
 
 
@@ -272,7 +296,7 @@ def opening_names(eco_url):
     if not eco_url:
         return "Unknown", "Unknown"
     name = eco_url.rstrip("/").rsplit("/", 1)[-1].replace("-", " ")
-    name = re.split(r"\s\d", name)[0].strip() or "Unknown"     # drop the trailing move list
+    name = tidy_opening(re.split(r"\s\d", name)[0].strip()) or "Unknown"     # drop the trailing move list
     match = FAMILY_RE.match(name)
     family = match.group(1) if match else " ".join(name.split()[:4])
     return name, family
@@ -1630,16 +1654,18 @@ async def cmd_openings(update, context):
         lines += ["", f"<b>{title}</b>"]
         for r in rows[:8]:
             lines.append(f"• {esc(r['family'])} — {r['n']} game{'s' if r['n'] != 1 else ''} · "
-                         f"<b>{pct(r['w'], r['n'])}</b> wins ({r['w']}W {r['d']}D {r['l']}L)")
+                         f"<b>{pct(r['w'] + r['d'] / 2, r['n'])}</b> score ({r['w']}W {r['d']}D {r['l']}L)")
         solid = [r for r in rows if r["n"] >= 5]
         if len(solid) >= 2:
             score = lambda r: (r["w"] + 0.5 * r["d"]) / r["n"]
             best, worst = max(solid, key=score), min(solid, key=score)
             if best["family"] != worst["family"]:
-                lines.append(f"👍 Best: {esc(best['family'])} ({pct(best['w'], best['n'])}) · "
-                             f"👎 Worst: {esc(worst['family'])} ({pct(worst['w'], worst['n'])})")
+                lines.append(f"👍 Best: {esc(best['family'])} ({pct(best['w'] + best['d'] / 2, best['n'])}) · "
+                             f"👎 Worst: {esc(worst['family'])} ({pct(worst['w'] + worst['d'] / 2, worst['n'])})")
     if len(lines) == 1:
         lines.append("\nNo games found yet.")
+    else:
+        lines.append("\nScore counts a win as 1 and a draw as ½, so 50% means you break even.")
     await update.effective_message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)
 
 

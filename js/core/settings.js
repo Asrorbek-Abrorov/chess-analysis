@@ -32,6 +32,19 @@ var DRILL_MOVES = 12;                                      // the opening traine
 var DATA_VERSION = 2;
 var DRAW_CODES = ["agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"];
 var VOID_CODES = ["aborted"];                               // games that never counted: neither won, drawn nor lost, so they are left out
+// Chess.com's opening URLs lose apostrophes and hyphens ("Queens Gambit", "Caro Kann"): put them back.
+// The bot has the same lists (OPENING_WORDS, OPENING_PAIRS in bot.py); a test checks the two agree.
+var OPENING_WORDS = { Queens: "Queen’s", Kings: "King’s", Bishops: "Bishop’s", Alekhines: "Alekhine’s", Petrovs: "Petrov’s", Petroffs: "Petroff’s",
+  Owens: "Owen’s", Birds: "Bird’s", Anderssens: "Anderssen’s", Vant: "Van’t", St: "St." };
+var OPENING_PAIRS = ["Caro Kann", "Nimzo Indian", "Bogo Indian", "Nimzo Larsen", "Nimzowitsch Larsen", "Smith Morra", "Blackmar Diemer",
+  "Richter Rauzer", "Panov Botvinnik", "Schliemann Jaenisch", "Colle Zukertort", "Bronstein Larsen", "Hennig Schara", "Wilkes Barre",
+  "Mieses Kotroc", "Rapport Jobava", "Sozin Velimirovic", "Lasker Simul"];
+function tidyOpening(name) {
+  if (!name) return name;
+  name = name.split(" ").map(function (w) { return Object.prototype.hasOwnProperty.call(OPENING_WORDS, w) ? OPENING_WORDS[w] : w; }).join(" ");
+  OPENING_PAIRS.forEach(function (p) { name = name.split(p).join(p.replace(" ", "-")); });
+  return name.replace(/\b(Semi|Anti|Neo|Hyper|Pseudo) (?=[A-Z])/g, "$1-");
+}
 var PHASE_NAMES = { o: "Opening", m: "Middlegame", e: "Endgame" };
 var KIND_WORD = { blunder: "Blunder", mistake: "Mistake", inaccuracy: "Inaccuracy", miss: "Miss" };
 var KIND_SIGN = { blunder: "??", mistake: "?", inaccuracy: "?!", miss: "?" };

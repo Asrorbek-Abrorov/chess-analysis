@@ -16,7 +16,7 @@ async function getJSON(url) {
 }
 function openingNames(url) {
   if (!url) return ["Unknown", "Unknown"];
-  var name = url.replace(/\/$/, "").split("/").pop().replace(/-/g, " ").split(/\s\d/)[0].trim() || "Unknown";
+  var name = tidyOpening(url.replace(/\/$/, "").split("/").pop().replace(/-/g, " ").split(/\s\d/)[0].trim()) || "Unknown";
   var m = name.match(/^(.*?\b(?:Defense|Defence|Game|Opening|Gambit|Countergambit|Attack|System)\b(?:\s(?:Accepted|Declined))?)/);
   return [name, m ? m[1] : name.split(" ").slice(0, 4).join(" ")];
 }
