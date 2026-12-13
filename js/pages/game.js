@@ -27,6 +27,8 @@ function renderGame() {
     marks.tints[G.moves[i].from] = marks.tints[G.moves[i].to] = cls ? MOVE_CLASS[cls].tint : TINT.last;
     if (cls) marks.badge = { sq: G.moves[i].to, kind: cls };
     if (calloutText(cls)) marks.callout = { sq: G.moves[i].to, kind: cls, text: calloutText(cls) };      // a label floats over a key move
+    var slip = oppSlip(rep, i);      // your opponent's blunder or mistake: an arrow shows the move that punishes it
+    if (slip && slip.best && !asked) { try { marks.arrow = uciToMove(slip.best); } catch (e) {} }
   }
   if (F) marks.arrows = followArrows(F, F.step).concat(F.step ? [] : F.extra);
   else if (asked && asked.arrows.length) marks.arrows = asked.arrows;

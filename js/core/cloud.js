@@ -15,7 +15,9 @@ var cloud = {
   key: function (id) { return "r_" + id.replace(/^https?:\/\/(www\.)?chess\.com\/game\//, "").replace(/[^A-Za-z0-9_-]/g, "_").slice(-100); },
   fit: function (rep) {                    // squeeze a report under the size limit
     var s = JSON.stringify(rep); if (s.length <= 4000) return s;
-    var slim = JSON.parse(s); slim.moments.forEach(function (m) { delete m.does; });
+    var slim = JSON.parse(s);
+    if (slim.opp) { slim.opp.forEach(function (m) { delete m.line; }); s = JSON.stringify(slim); if (s.length <= 4000) return s; delete slim.opp; }      // how to punish their slips: the first thing to go
+    slim.moments.forEach(function (m) { delete m.does; });
     s = JSON.stringify(slim); if (s.length <= 4000) return s;
     slim.moments.forEach(function (m) { delete m.line; });
     s = JSON.stringify(slim); if (s.length <= 4000) return s;

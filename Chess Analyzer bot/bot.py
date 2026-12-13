@@ -578,6 +578,8 @@ async def analyse_game(pgn_text, user_color, progress=None, ratings=(0, 0)):
         rules    which set of rules classed the moves (RULES)
         phases   one letter per move: o opening, m middlegame, e endgame
         moments  the user's blunders, mistakes and misses (see below)
+        opp      the opponent's blunders and mistakes, with the engine's best reply: how the user could punish
+                 each one. {ply, kind, best, bestSan, line, why, t}, plus rpv and s1 for the web app's words
         ph       per phase {o, m, e}: the user's accuracy, moves, blunders and mistakes
         acc, oppAcc, estRating {me, opp}, and the counts blunder, mistake, inaccuracy, miss, great, brilliant
     A moment holds ply, kind, drop, best (the better move), bestSan, line, punish, ev0, ev1, missedMate.
@@ -673,6 +675,16 @@ async def analyse_game(pgn_text, user_color, progress=None, ratings=(0, 0)):
                 "pv": [m.uci() for m in pv[:8]], "rpv": [m.uci() for m in reply_pv[:8]],
                 "s0": score_dict(score_before), "s1": score_dict(score_after),
             }
+        elif mover != me and kind in ("blunder", "mistake") and index + 1 < len(moves) and reply_pv:
+            # the opponent's slip: the engine's best reply is how the user could punish it (the web app writes the words)
+            after_board = board.copy(stack=False)
+            after_board.push(move)
+            if after_board.is_legal(reply_pv[0]) and after_board.legal_moves.count() > 1:
+                entry["slip"] = {
+                    "ply": index, "kind": kind, "best": reply_pv[0].uci(), "bestSan": after_board.san(reply_pv[0]),
+                    "line": line_text(after_board, reply_pv), "why": "", "t": "",
+                    "rpv": [m.uci() for m in reply_pv[:8]], "s1": score_dict(score_after),
+                }
         plies.append(entry)
         board.push(move)
 
@@ -693,6 +705,7 @@ async def analyse_game(pgn_text, user_color, progress=None, ratings=(0, 0)):
         "kinds": "".join(KIND_CODE.get(p["kind"], "-") for p in plies),
         "phases": "".join(PHASE_CODE[p["phase"]] for p in plies),
         "moments": [p["moment"] for p in mine if "moment" in p],
+        "opp": [p["slip"] for p in theirs if "slip" in p],
         "ph": ph, "acc": acc, "oppAcc": opp_acc,
         "blunder": count(mine, "blunder"), "mistake": count(mine, "mistake"),
         "inaccuracy": count(mine, "inaccuracy"), "miss": count(mine, "miss"),

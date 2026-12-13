@@ -118,10 +118,21 @@ function coachLine(G, i) {
   var word = cls === "miss" ? "missed chance" : cls;
   if (mine) return B + " is a " + word + ".";
   if (cls === "miss") return B + " is a missed chance for " + opp + ": you had slipped, and this lets you off." + It + oddsMove(rep, i, true);
-  var next = i + 1 < n ? moveClass(G.sans, rep, i + 1) : "";
-  return B + " is a " + word + " by " + opp + "." + It + oddsMove(rep, i, true) +
-    (/^(best|great|brilliant|mate)$/.test(next) ? " You answered with the right move, <b>" + esc(G.sans[i + 1]) + "</b>."
-      : /^(miss|mistake|blunder)$/.test(next) ? " You didn’t make the most of it." : "");
+  var next = i + 1 < n ? moveClass(G.sans, rep, i + 1) : "", e = oppSlip(rep, i), good = /^(best|great|brilliant|mate)$/.test(next);
+  var answer = good ? " You answered with the right move, <b>" + esc(G.sans[i + 1]) + "</b>." : /^(miss|mistake|blunder)$/.test(next) ? " You didn’t make the most of it." : "";
+  if (e && e.why) {
+    var mv = i + 1 < n ? G.moves[i + 1] : null, found = mv && mv.from + mv.to + (mv.promotion || "") === e.best;
+    // a reply as good as the engine's own needs no second answer next to it
+    if (found) answer = " You found the punishment: " + esc(e.why);
+    else if (!good) answer = (i + 1 < n ? " You could have punished it: " : " The way to punish it: ") + esc(e.why) + answer;
+  }
+  return B + " is a " + word + " by " + opp + "." + It + oddsMove(rep, i, true) + answer;
+}
+// How to punish your opponent's slip at move i, from the report ({ply, kind, best, bestSan, line, why, t}), or null.
+function oppSlip(rep, i) {
+  var list = rep && rep.opp || [];
+  for (var k = 0; k < list.length; k++) if (list[k].ply === i) return list[k];
+  return null;
 }
 // The same on the analysis board, where you move for both sides: what the last move does, and how good it
 // was once the engine has compared the positions before and after it. grade: "" while that is not known.

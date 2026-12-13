@@ -100,6 +100,30 @@ function motifText(mo, mine, sides) {
   if (mo.k === "hanging") return v.charAt(0).toUpperCase() + v.slice(1) + N[mo.piece] + " on " + mo.sq + (mo.free ? " was undefended." : " wasn’t defended well enough.");
   return "";
 }
+// How you could punish your opponent's slip. fenAfter: the position after their move, you to move; pv: the
+// engine's best line there; p: its view of that position (from White's side). Says what the best reply wins,
+// and the tactic behind it, only as far as the line backs it. Returns {why, t} or null when there is nothing sure to say.
+function punishSlip(fenAfter, pv, p, meWhite) {
+  if (!pv || !pv[0]) return null;
+  var sgn = meWhite ? 1 : -1, san = sanOf(fenAfter, pv[0]); if (!san) return null;
+  if (/#/.test(san)) return { why: san + " is checkmate.", t: "mate" };
+  if (p && p.mate !== null && p.mate !== undefined && p.mate * sgn > 0) return { why: san + " starts a forced checkmate in " + Math.abs(p.mate) + ".", t: "mate" };
+  var mo = null; try { mo = lineMotif(fenAfter, pv, 0); } catch (e) {}
+  var point = mo ? laterText(mo, true) : "";
+  for (var h = 3; h <= 7; h += 2) {
+    var tr = tradeAlong(fenAfter, pv, meWhite, h);
+    if (tr.myPromo && !tr.oppPromo && tr.balance >= 1) return { why: san + " wins material: your pawn gets through to promote." + (point ? " " + point : ""), t: "promo" };
+    if (tr.balance < 1) continue;
+    var net = netOut(tr.won, tr.lost);
+    var what = !net[0].length ? "material" : piecesText(net[0], false) + (net[1].length ? " for " + piecesText(net[1], false) : "");
+    // "cxd5 forks their king and rook." reads "It forks their king and rook." after the sentence that names the move
+    // "Their pawn on b4 wasn't defended" next to "wins the queen" talks about the wrong piece
+    var said = point && !(mo.k === "hanging" && net[0].indexOf(mo.piece) < 0) ? point : "";
+    var then = !said ? "" : said.indexOf(san + " ") === 0 ? " It " + said.slice(san.length + 1) : " " + said;
+    return { why: san + " wins " + what + "." + then, t: mo ? mo.k : "material" };
+  }
+  return point ? { why: point, t: mo.k } : null;
+}
 // How the opponent punishes the move you played: {t: kind, text} or null.
 function punishHow(fenBefore, playedUci, replyPv) {
   var c = new Chess(fenBefore), meW = c.turn() === "w", gB = gridOf(fenBefore), pm = c.move(uciToMove(playedUci));

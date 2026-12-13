@@ -322,8 +322,9 @@ def test_estimated_rating_in_the_page_matches_the_bot():
 
 # ---------- Report v2: the page and the bot agree ----------
 
-TOP = {"v", "src", "rules", "wp", "kinds", "phases", "moments", "ph", "acc", "oppAcc", "blunder", "mistake", "inaccuracy", "miss",
+TOP = {"v", "src", "rules", "wp", "kinds", "phases", "moments", "opp", "ph", "acc", "oppAcc", "blunder", "mistake", "inaccuracy", "miss",
        "great", "brilliant", "estRating"}
+OPP_SAME = ("ply", "kind", "best", "bestSan", "line")      # what the page and the bot both say about an opponent's slip
 MOMENT = {"ply", "kind", "drop", "best", "bestSan", "line", "punish", "ev0", "ev1", "missedMate", "why", "t", "does"}
 EXTRA = {"pv", "rpv", "s0", "s1"}          # what the bot adds so the page can write the explanation
 
@@ -388,6 +389,7 @@ def test_the_page_and_the_bot_build_the_same_report(monkeypatch):
             for key in ("ply", "kind", "drop", "best", "bestSan", "line", "punish", "ev0", "ev1", "missedMate"):
                 assert a[key] == b[key], (key, a, b)
             assert a["why"]                            # the page explains its own reports straight away
+        assert [{k: e[k] for k in OPP_SAME} for e in app["opp"]] == [{k: e[k] for k in OPP_SAME} for e in mine["opp"]]
 
 
 @needs_node
@@ -406,7 +408,11 @@ def test_the_page_writes_the_explanations_of_a_bot_report(monkeypatch):
             assert not EXTRA & set(m)                  # the engine lines are dropped once the words exist
             for key in ("ply", "kind", "drop", "best", "bestSan", "line", "punish", "ev0", "ev1", "missedMate"):
                 assert m[key] == old[key]
-        for key in TOP - {"moments"}:
+        assert len(report["opp"]) == len(job["report"]["opp"])
+        for e, old in zip(report["opp"], job["report"]["opp"]):
+            assert isinstance(e["why"], str) and isinstance(e["t"], str) and not {"rpv", "s1"} & set(e)
+            assert {k: e[k] for k in OPP_SAME} == {k: old[k] for k in OPP_SAME}
+        for key in TOP - {"moments", "opp"}:
             assert report[key] == job["report"][key]
 
 
@@ -416,7 +422,7 @@ def test_the_page_leaves_its_own_and_old_reports_alone(monkeypatch):
     own = dict(json.loads(json.dumps(report)), src="app")
     old = {"acc": 90, "moments": [{"ply": 2, "kind": "blunder", "why": ""}]}       # an analysis saved before version 2
     done = json.loads(json.dumps(report))
-    for m in done["moments"]:
+    for m in done["moments"] + done["opp"]:
         m["why"] = "Already explained."
     out = ask_page({"hydrate": [{"pgn": OPERA, "color": "white", "report": r} for r in (own, old, done)]})["hydrated"]
     assert [got["changed"] for got in out] == [False, False, False]

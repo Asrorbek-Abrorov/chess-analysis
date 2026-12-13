@@ -51,3 +51,63 @@ def test_the_page_leaves_aborted_games_out_and_cleans_old_ones():
     assert out[0] is None
     assert out[1]["result"] == "win" and out[1]["code"] == "win"
     assert [g["id"] for g in out[2]] == ["b"] and out[2][0]["a"] == {"acc": 80}
+
+
+# ---------- how to punish your opponent's blunders ----------
+
+HANGING = "r1bqkb1r/pppp1ppp/5n2/4n3/4P3/5N2/PPPP1PPP/RNBQKB1R w KQkq - 0 4"      # Black's knight on e5 is loose
+FORK = "r3k3/8/8/1N6/8/8/8/4K3 w - - 0 1"                                         # Nc7+ forks king and rook
+MATE = "6k1/5ppp/8/8/8/8/5PPP/R5K1 w - - 0 1"                                     # Ra8 is mate
+
+
+@needs_node
+def test_the_punishment_says_what_it_wins_and_the_tactic_behind_it():
+    out = ask_page({"calls": [
+        ["punishSlip", HANGING, ["f3e5", "f6e4"], {"cp": 300, "mate": None}, True],
+        ["punishSlip", FORK, ["b5c7", "e8d7", "c7a8"], {"cp": 500, "mate": None}, True],
+        ["punishSlip", MATE, ["a1a8"], {"cp": None, "mate": 1}, True],
+        ["punishSlip", "4k3/8/8/8/8/8/8/R3K3 w - - 0 1", ["a1a7"], {"cp": 500, "mate": None}, True],
+    ]})["calls"]
+    assert out[0] == {"why": "Nxe5 wins a knight for a pawn. Their knight on e5 was undefended.", "t": "hanging"}
+    assert out[1] == {"why": "Nc7+ wins a rook. It forks their king and rook.", "t": "fork"}
+    assert out[2] == {"why": "Ra8# is checkmate.", "t": "mate"}
+    assert out[3] is None            # nothing is won and there is no tactic: nothing sure to say
+
+
+def coach_game(pgn_moves, color, report):
+    """The open game as the review page holds it, for coachLine."""
+    import chess
+    b, fens, moves, sans = chess.Board(), [], [], []
+    for san in pgn_moves:
+        fens.append(b.fen()); m = b.parse_san(san); sans.append(san)
+        moves.append({"from": chess.square_name(m.from_square), "to": chess.square_name(m.to_square)})
+        b.push(m)
+    fens.append(b.fen())
+    return {"meta": {"id": "x", "opp": "bob", "color": color}, "report": report, "sans": sans, "fens": fens, "moves": moves}
+
+
+@needs_node
+def test_the_coach_names_the_punishment_for_the_opponents_blunder():
+    moves = ["e4", "e5", "Nf3", "Nf6", "Nxe5", "Nc6", "Nxc6", "dxc6"]
+    rep = {"wp": [50, 50, 50, 50, 50, 50, 90, 90, 90], "kinds": "ss--sbs-", "phases": "oooooooo", "moments": [],
+           "opp": [{"ply": 5, "kind": "blunder", "best": "e5c6", "bestSan": "Nxc6", "line": "4. Nxc6", "why": "Nxc6 wins a knight.", "t": "hanging"}]}
+    found = coach_game(moves, "white", rep)
+    missed = copy.deepcopy(found); missed["report"]["opp"][0]["best"] = "d2d4"
+    old = copy.deepcopy(found); del old["report"]["opp"]
+    slow = copy.deepcopy(missed); slow["report"]["kinds"] = "ss--sb--"
+    out = ask_page({"calls": [["coachLine", found, 5], ["coachLine", missed, 5], ["coachLine", old, 5], ["coachLine", slow, 5]]})["calls"]
+    assert "is a blunder by bob" in out[0] and "You found the punishment: Nxc6 wins a knight." in out[0]
+    assert "You answered with the right move" in out[1] and "punish" not in out[1]      # a move as good as the engine's own
+    assert "You answered with the right move" in out[2]                                 # a report without the new part still reads as before
+    assert "You could have punished it: Nxc6 wins a knight." in out[3]
+
+
+@needs_node
+def test_every_analysed_game_says_how_to_punish_the_opponents_slips():
+    from test_app_logic import OPERA
+    rep = ask_page({"pipeline": [{"pgn": OPERA, "color": "white"}]})["pipeline"][0]
+    report, played = rep["report"], rep["played"]
+    assert report["opp"], "the stand-in engine sees slips by Black in the Opera game"
+    for e in report["opp"]:
+        assert e["ply"] % 2 == 1 and report["kinds"][e["ply"]] in "bm"       # only Black's (the opponent's) blunders and mistakes
+        assert e["bestSan"] and e["line"].startswith(str(e["ply"] // 2 + 2) + ". " + e["bestSan"])

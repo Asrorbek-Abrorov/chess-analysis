@@ -6,6 +6,8 @@
      rules    which set of rules classed the moves (RULES); an analysis made under older rules has none or a lower number
      phases   one letter per move: o opening, m middlegame, e endgame
      moments  your blunders, mistakes and misses: {ply, kind, drop, best, bestSan, line, punish, ev0, ev1, missedMate, why, t, does}
+     opp      your opponent's blunders and mistakes, and how to punish them: {ply, kind, best, bestSan, line, why, t}
+              (an older report has none; the bot's has no words, which hydrateReport writes)
      ph       per phase {o, m, e}: your accuracy, moves, blunders and mistakes
      acc, oppAcc, estRating {me, opp}, and the counts blunder, mistake, inaccuracy, miss, great, brilliant
    Older analyses have no v; they still open, and are replaced when the game is analysed again. */
@@ -200,6 +202,16 @@ async function analyseGame(g, onProgress, shouldStop, onDraft) {
         ev0: evalText(p0, meWhite ? 1 : -1), ev1: evalText(p1, meWhite ? 1 : -1), missedMate: mateIn, why: ex.why, t: ex.t, does: does });
     }
   }
+  // Your opponent's blunders and mistakes: how you could punish each one (the engine's best reply and what it wins).
+  var opp = [];
+  for (i = 0; i + 1 < n; i++) {
+    if (plies[i].white === meWhite || (plies[i].kind !== "blunder" && plies[i].kind !== "mistake")) continue;
+    var nextView = views(i)[1], answer = null;
+    if (!nextView || !nextView.pv || !nextView.pv[0] || forced(i + 1)) continue;
+    try { answer = punishSlip(rp.fens[i + 1], nextView.pv, nextView, meWhite); } catch (e) {}
+    opp.push({ ply: i, kind: plies[i].kind, best: nextView.pv[0], bestSan: sanOf(rp.fens[i + 1], nextView.pv[0]),
+      line: lineSan(rp.fens[i + 1], nextView.pv, 4).join(" "), why: answer ? answer.why : "", t: answer ? answer.t : "" });
+  }
   var mine = plies.filter(function (p) { return p.white === meWhite; }), theirs = plies.filter(function (p) { return p.white !== meWhite; });
   function avg(list) { return list.length ? Math.round(list.reduce(function (a, p) { return a + p.acc; }, 0) / list.length * 10) / 10 : null; }
   function count(list, kind) { return list.filter(function (p) { return p.kind === kind; }).length; }
@@ -213,7 +225,7 @@ async function analyseGame(g, onProgress, shouldStop, onDraft) {
     wp: pos.map(function (p, k) { p = dp[k] || p; return Math.round(meWhite ? winPct(p) : 100 - winPct(p)); }),     // your winning chances per position
     kinds: plies.map(function (p) { return KIND_CODE[p.kind] || "-"; }).join(""),
     phases: plies.map(function (p) { return p.phase; }).join(""),
-    moments: moments, ph: ph, acc: avg(mine), oppAcc: avg(theirs),
+    moments: moments, opp: opp, ph: ph, acc: avg(mine), oppAcc: avg(theirs),
     blunder: count(mine, "blunder"), mistake: count(mine, "mistake"), inaccuracy: count(mine, "inaccuracy"), miss: count(mine, "miss"),
     great: count(mine, "great"), brilliant: count(mine, "brilliant"),
     estRating: { me: estRating(avg(mine), mine.length, g.ur), opp: estRating(avg(theirs), theirs.length, g.or) }
@@ -266,7 +278,7 @@ function estRating(acc, moves, rating) {
 // A report made by the Telegram bot holds the engine's lines but no explanation in words: only this page
 // writes those. Fill them in from the stored lines. Returns true if the report changed.
 function hydrateReport(g, rep, rp) {
-  if (!rep || rep.src !== "bot" || !rep.moments || !rp) return false;
+  if (!rep || rep.src !== "bot" || !rep.moments || !rp) return false;      // (rep.opp: only in reports from a newer bot)
   var meWhite = g.color === "white", changed = false;
   rep.moments.forEach(function (m) {
     var mv = rp.moves[m.ply], fen = rp.fens[m.ply];
@@ -282,6 +294,15 @@ function hydrateReport(g, rep, rp) {
     if (!ex.why) return;
     m.why = ex.why; m.t = ex.t || ""; m.does = does || "";
     delete m.pv; delete m.rpv; delete m.s0; delete m.s1;      // only needed to write the words
+    changed = true;
+  });
+  (rep.opp || []).forEach(function (e) {      // how to punish the opponent's slips, from the bot's line after each one
+    var fen = rp.fens[e.ply + 1];
+    if (e.why || !e.rpv || !e.rpv.length || !fen) return;
+    var s1 = e.s1 || {}, view = { cp: s1.cp === undefined ? null : s1.cp, mate: s1.mate === undefined ? null : s1.mate, pv: e.rpv }, answer = null;
+    try { answer = punishSlip(fen, e.rpv, view, meWhite); } catch (x) {}
+    e.why = answer ? answer.why : ""; e.t = answer ? answer.t : "";
+    delete e.rpv; delete e.s1;
     changed = true;
   });
   return changed;
