@@ -93,6 +93,8 @@ async function main() {
   out.bookSize = vm.runInContext("BOOK.length", box);
   out.constants = plain(vm.runInContext("({ BLUNDER: BLUNDER, MISTAKE: MISTAKE, INACCURACY: INACCURACY, EXCELLENT: EXCELLENT, WINNING: WINNING, RULES: RULES, KIND_CODE: KIND_CODE, RATING_CURVE: RATING_CURVE, MOVE_CLASS: Object.keys(MOVE_CLASS) })", box));
   out.classify = (job.classify || []).map(function (m) { return box.classifyMove(m); });
+  // Any of the page's functions, by name: job.calls is a list of [name, arg, arg, ...]; each answer as JSON.
+  out.calls = (job.calls || []).map(function (c) { return plain(box[c[0]].apply(null, c.slice(1))); });
   // which earlier move counts as the opponent's slip (its place in the list, or -1), and what counts as giving material up
   out.slips = (job.slips || []).map(function (s) { var plies = s.kinds.map(function (k) { return { kind: k, before: 50 }; }); return plies.indexOf(box.slipBefore(plies, s.i)); });
   out.sacs = (job.sacs || []).map(function (s) {

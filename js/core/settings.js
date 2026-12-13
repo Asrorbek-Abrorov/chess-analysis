@@ -31,6 +31,7 @@ var PUZZLES_PER_SESSION = 12;
 var DRILL_MOVES = 12;                                      // the opening trainer stops after this many moves
 var DATA_VERSION = 2;
 var DRAW_CODES = ["agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"];
+var VOID_CODES = ["aborted"];                               // games that never counted: neither won, drawn nor lost, so they are left out
 var PHASE_NAMES = { o: "Opening", m: "Middlegame", e: "Endgame" };
 var KIND_WORD = { blunder: "Blunder", mistake: "Mistake", inaccuracy: "Inaccuracy", miss: "Miss" };
 var KIND_SIGN = { blunder: "??", mistake: "?", inaccuracy: "?!", miss: "?" };

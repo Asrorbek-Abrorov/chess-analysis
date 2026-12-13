@@ -41,6 +41,7 @@ function gameFromApi(g, user) {
   else if ((b.username || "").toLowerCase() === user.toLowerCase()) { color = "black"; me = b; opp = w; }
   else return null;
   var code = me.result || "";
+  if (VOID_CODES.indexOf(code) >= 0 || VOID_CODES.indexOf(opp.result || "") >= 0) return null;      // an aborted game was never played out
   var eco = g.eco || (g.pgn.match(/\[ECOUrl "([^"]+)"\]/) || [])[1] || "";
   var names = openingNames(eco);
   return { id: g.url || String(g.uuid), end: g.end_time || 0, color: color, code: code,

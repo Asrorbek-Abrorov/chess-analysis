@@ -127,6 +127,7 @@ except ValueError:
 RETRY_WAITS = (2, 5, 10)   # seconds to wait before the 2nd, 3rd and 4th try of a Chess.com request
 PHASES = (("open", "Opening"), ("mid", "Middlegame"), ("end", "Endgame"))
 DRAW_CODES = {"agreed", "repetition", "stalemate", "insufficient", "50move", "timevsinsufficient"}
+VOID_CODES = {"aborted"}        # games that never counted: not stored, so they are neither won, drawn nor lost
 
 logging.basicConfig(format="%(asctime)s %(levelname)s %(message)s", level=logging.INFO)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -192,6 +193,8 @@ def open_db(path):
             db.execute("ALTER TABLE users ADD COLUMN alerts_enabled INTEGER NOT NULL DEFAULT 0")
         if "last_notified_end" not in have:     # end time of the newest game this person was already told about
             db.execute("ALTER TABLE users ADD COLUMN last_notified_end INTEGER NOT NULL DEFAULT 0")
+        # Aborted games stored by an earlier version were counted as losses. They are not games at all.
+        db.execute("DELETE FROM games WHERE result_code IN (%s)" % ",".join("?" * len(VOID_CODES)), sorted(VOID_CODES))
     return db
 
 
@@ -288,6 +291,8 @@ def store_game(user_id, username, g):
     else:
         return False
     code = me.get("result") or ""
+    if code in VOID_CODES or (opp.get("result") or "") in VOID_CODES:
+        return False
     result = "win" if code == "win" else "draw" if code in DRAW_CODES else "loss"
     eco = g.get("eco") or ""
     if not eco:

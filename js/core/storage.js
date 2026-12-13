@@ -55,13 +55,19 @@ var state = {
 if (store.get("v", 1) < DATA_VERSION) {   // older data has no clock times: fetch the months again
   state.archives.done = []; store.set("archives", state.archives); store.set("v", DATA_VERSION);
 }
-(function () {        // an older version could save the same game twice: keep one copy of each, with its analysis summary
+// An older version could save the same game twice, or an aborted game (it was counted as a loss). Keeps one
+// copy of each real game, with its analysis summary.
+function cleanGames(list) {
   var seen = {}, clean = [];
-  state.games.forEach(function (g) {
-    if (!g || !g.id) return;
+  (list || []).forEach(function (g) {
+    if (!g || !g.id || VOID_CODES.indexOf(g.code) >= 0) return;
     if (seen[g.id]) { if (g.a && !seen[g.id].a) seen[g.id].a = g.a; return; }
     seen[g.id] = g; clean.push(g);
   });
+  return clean;
+}
+(function () {
+  var clean = cleanGames(state.games);
   if (clean.length !== state.games.length) { state.games = clean; store.set("games", clean); }
 })();
 function saveGames() { return store.set("games", state.games); }
