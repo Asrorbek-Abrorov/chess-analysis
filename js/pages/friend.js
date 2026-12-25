@@ -575,6 +575,7 @@ function renderFriendGame(F) {
   var can = live && mine && up, ahead = live && !mine && up ? friendAhead(F) : null;
   if (F.pre && ahead) o.tints[F.pre.from] = o.tints[F.pre.to] = FRIEND_PRE;
   if (can || ahead) o = tapMarks(F.t, o);
+  var whose = slotsBrief(slotsOfChess(c)); if (whose) o.slots = whose;      // which knight, bishop and rook is which, for an army's portraits; nothing while both sides play the classic pieces
   if (!live) {
     verdict = '<div class="verdict ' + { win: "good", loss: "bad", draw: "meh" }[F.result] + '">' + { win: "You won", loss: "You lost", draw: "Draw" }[F.result] + '</div>';
     say = esc({ win: "You won ", loss: Them + " won ", draw: "A draw: " }[F.result] + F.how + ".") +

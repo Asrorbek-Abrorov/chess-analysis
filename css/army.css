@@ -1,0 +1,148 @@
+/* Piece armies (js/core/army.js) and the effects they play when a piece is taken (js/core/vfx-core.js):
+   the canvas the effects are drawn on, the strip that names a technique, the portraits on the board,
+   and on the Settings page the choice of army and the list of who is who.
+   The engine places the canvas and the strip itself, with styles written on the element (where, how wide,
+   and that neither takes a click). Nothing here sets those again: this file only says how they look. */
+
+/* ---------- the canvas over the board ---------- */
+/* Until the engine has measured the board the canvas has no place of its own. Taken out of the flow here,
+   it can never push the board aside inside its row, whatever happens to the script. */
+canvas.army-fx{position:absolute;left:0;top:0;z-index:4;display:block;pointer-events:none;contain:strict;
+  user-select:none;-webkit-user-select:none}
+/* A hit shakes the board and the canvas and pushes them a few pixels out of their box. On a phone the
+   board reaches the edge of the screen, and for that moment the whole page would be wider than the screen
+   and could be dragged sideways. So the box that holds the canvas cuts off what is pushed out to the left
+   and right (up and down nothing is cut: a piece lifted off the top rank still shows). Only a board the
+   engine has put its canvas on is touched. From 561 px up css/app.css makes that box cut everything off
+   already, so there it is left as it is. */
+@media (max-width:560px){
+  .board-wrap:has(>canvas.army-fx){overflow-x:clip}
+}
+
+/* ---------- the name of a technique ---------- */
+/* One stroke of a loaded brush across the board, the name written on it in light letters. The stroke is
+   near black whatever the army's own ink is, so the letters read the same over a pale board and a dark one;
+   the army's colour is only the thin halo around the stroke and the line under the name.
+   --d is the way the stroke is painted: from the left for White, from the right for Black.
+   The shape is a drawing kept in this file (no picture is fetched): a fat start, an uneven edge, and an
+   end that breaks up into bristle marks. The name stays clear of both ends.
+   The letters are sized from the width of the board, so a small board in a wide window gets small
+   letters and the name stays on two or three lines. On a phone the board is as wide as the window. On a
+   computer its width is --bw, which the page's layout sets on the screen the board stands in (css/app.css,
+   .view.split); a board outside such a screen gets the largest letters. --army-w is for the engine: if it
+   ever writes the board's width on the strip itself, that is used before either. */
+.army-banner{
+  --d:1;
+  --army-brush:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 100' preserveAspectRatio='none'%3E%3Cpath fill-rule='evenodd' d='M7 54L5.5 41L8 27L13 17L19 11.5L26 13.1L35 15.3L47.9 15.4L62.2 16.6L79.5 17.8L90.6 17.5L107.5 17.2L119.4 17.7L134.2 17.1L152.6 16.3L164.5 16.3L177.1 15.5L191 13.2L205 13.4L220.2 12.9L236.2 13.3L246.5 13L258.6 15L276 15.9L292.7 17.2L304.7 17.5L316.9 18.7L328.2 18.2L345.6 18.7L355.7 19.1L371.2 19.3L379 13.2L383.9 20.2L396.4 18.8L415 18L426 16.6L434.3 11.9L440.4 16.4L457.9 14.8L474.4 15L487.9 16.7L498.6 15.8L516.5 18.4L528.5 18.4L546.1 20.3L564.5 21.4L578.7 22.6L594.8 23.3L609 22.9L610.9 29.3L615 22.4L628.6 22.2L640.7 20.3L650.4 19.9L668.8 19.2L682.4 17L697.9 16.8L715 17L728.2 17.2L742.2 16.2L759 18.3L777 18.9L786.9 20.3L802.4 21.5L811.8 21L825.6 22L827.2 28.5L831 21.9L848.1 22.4L859.5 22.7L870.9 20.8L880.5 21.6L894.7 20.7L905.3 19.5L940 21.2L968.6 24.8L936.8 27.5L893.5 29L883.2 29.4L901.2 30.3L953.5 32.4L993.2 35.4L949.1 37.4L891 39.2L890.2 39.9L908.7 41.1L932.3 42.1L954.6 45.1L929.8 47.8L887.1 48.8L882.1 49.2L901.1 50.7L950 52.8L986.8 55.8L945.9 58.4L893 59L881.3 59.4L908 61.1L945.5 62.1L978.7 64.5L941.8 67.8L895.7 69.6L876.3 70L903.9 71.8L924.5 72.8L940.4 75.1L922.7 78.4L897.5 80.4L893 79.9L877.4 81.1L863.7 80.7L853.5 81L839.9 81.5L828.4 82.2L819 82.9L800.4 83.6L789.9 83.2L783.5 86.5L780.2 83.4L761.2 82.5L755.9 85.7L747.6 82.6L737.2 81.7L719.7 80.1L704.3 79.7L690.6 78.8L680.6 80.3L664.8 80.7L662.4 74.2L660.3 79.9L644.6 81.9L632.4 82.6L620.7 83.1L602.9 83.2L586.8 82.3L577.7 83.7L559.4 82.9L545.3 81L535.1 81.6L532.8 77.9L531.1 81L519.4 82.4L506.1 82.5L488.9 84.2L475.1 85.3L459.7 87.6L448 87.6L441.2 93.6L436.1 87.4L418.9 88.8L413.6 93.8L406.5 88.1L393.7 89.1L377.3 87.9L362.9 87L351.7 87.8L339.7 87L334 91.3L328.8 87L309.4 86.7L296.2 85.6L277.6 84.3L261.7 83.2L254.4 87.3L248.5 82.3L239.3 82.3L232.8 86.3L228.7 81.9L208.5 82.2L190.6 83.2L180.9 83.9L167.1 84.8L153.5 85.6L151.8 79.9L147.6 86.5L129.2 86.9L114.7 86.4L99.6 86.8L83.1 84.8L72 84.5L61.2 85.4L49.8 84.7L38.3 85L26 87.8L18 90L11.5 83L8 72L6.5 63ZM790.7 30.0L824.3 28.5L886.7 30.2L848.3 31.0ZM826.6 46.4L851.1 45.1L896.6 46.3L868.6 47.3ZM750.7 62.4L792.0 60.8L868.7 62.4L821.5 63.5ZM844.3 73.1L862.5 71.9L896.3 73.4L875.5 73.9ZM725.6 24.5L746.6 23.5L785.6 24.9L761.6 25.2ZM702.4 80.0L728.3 78.9L776.4 80.1L746.8 80.8ZM7.8 30.4L4.5 31.1L2.5 31.2L-0.8 30.3L1.5 28.7L5.1 28.9ZM5.2 71.1L4.4 72.1L1.2 71.8L0.1 71.0L1.7 70.1L3.8 69.8ZM46.4 2.0L44.8 3.7L43.1 3.1L41.0 2.2L42.5 1.0L46.0 1.1ZM121.1 97.1L119.2 98.8L116.5 98.4L114.2 97.0L116.0 95.6L119.0 95.9ZM265.0 3.1L263.3 3.6L261.1 3.7L260.3 2.9L260.5 2.3L262.7 2.1ZM423.0 97.9L421.5 98.5L419.7 98.9L419.0 97.5L420.5 96.7L421.8 96.7ZM657.4 4.0L656.1 4.8L653.9 5.2L653.0 4.0L653.9 3.7L655.5 3.3ZM951.4 8.0L948.8 9.6L945.6 9.2L945.5 8.1L946.4 6.4L949.7 6.8ZM974.0 93.2L973.2 94.0L970.3 94.0L969.1 93.0L971.2 91.7L974.1 91.9ZM992.5 22.0L991.5 22.9L988.9 22.7L987.7 22.2L988.5 21.2L991.5 21.1Z'/%3E%3C/svg%3E");
+  position:absolute;z-index:5;box-sizing:border-box;margin:0;pointer-events:none;
+  padding:.68em calc(8.5% + var(--d) * 2.5%) .74em calc(8.5% - var(--d) * 2.5%);      /* more room at the end that breaks up than at the fat start */
+  font:800 clamp(9.5px,calc(var(--army-w,100vw) * .025),14px)/1.25 var(--font-ui,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif);
+  letter-spacing:.12em;text-transform:uppercase;text-align:center;white-space:normal;text-wrap:balance;overflow-wrap:break-word;
+  color:#FBF7EE;user-select:none;-webkit-user-select:none;
+  filter:drop-shadow(0 0 1px rgba(255,255,255,.55));
+  filter:drop-shadow(0 0 .8px color-mix(in srgb,var(--army-glow,#6FB7FF) 78%,#fff)) drop-shadow(0 0 5px color-mix(in srgb,var(--army-glow,#6FB7FF) 50%,transparent));
+  animation:army-banner-life .65s linear both}
+.army-banner-b{--d:-1}
+.army-banner::before,.army-banner::after{content:"";position:absolute;z-index:-1;pointer-events:none}
+/* the ink */
+.army-banner::before{top:0;bottom:0;left:1.6%;right:1.6%;border-radius:3px;
+  background:#0B0B10;
+  background:linear-gradient(180deg,color-mix(in srgb,var(--army-ink,#15171E) 46%,#0A0A0F),color-mix(in srgb,var(--army-ink,#15171E) 30%,#050508));
+  -webkit-mask:var(--army-brush) center/100% 100% no-repeat;mask:var(--army-brush) center/100% 100% no-repeat;
+  transform:scaleX(var(--d));
+  animation:army-banner-ink .65s linear both}
+/* a hairline of the army's light under the name */
+.army-banner::after{left:12%;right:12%;bottom:.4em;height:max(1.5px,.11em);border-radius:1px;opacity:.72;
+  background:linear-gradient(90deg,transparent,var(--army-glow,#6FB7FF) 16%,var(--army-core,#fff) 50%,var(--army-glow,#6FB7FF) 84%,transparent);
+  transform-origin:calc(50% - var(--d) * 50%) 50%;
+  animation:army-banner-glint .65s linear both}
+/* The engine puts the strip on the board and takes it away 650 ms later, with no warning: so the whole
+   life is one animation of that length. Its first frame comes a little after the engine started counting
+   (later still when that frame is a heavy one), so it has faded out some 80 ms before the end.
+   The name itself never moves (moving letters blur); the ink is swept in under it, drifts, and is swept away. */
+@keyframes army-banner-life{
+  0%,9%{color:transparent;opacity:1}
+  27%,73%{color:#FBF7EE}
+  75%{opacity:1}
+  82%{color:transparent}      /* the letters go a moment before the ink under them does */
+  87%,100%{color:transparent;opacity:0}
+}
+@keyframes army-banner-ink{
+  0%{clip-path:polygon(0 0,0 0,-7% 100%,0 100%);transform:translate3d(calc(var(--d) * -1.4%),0,0) scaleX(var(--d));animation-timing-function:cubic-bezier(.16,.84,.3,1)}
+  21%{clip-path:polygon(0 0,107% 0,100% 100%,0 100%);transform:translate3d(calc(var(--d) * -.5%),0,0) scaleX(var(--d));animation-timing-function:linear}
+  73%{clip-path:polygon(0 0,107% 0,100% 100%,0 100%);transform:translate3d(calc(var(--d) * .6%),0,0) scaleX(var(--d));animation-timing-function:cubic-bezier(.6,0,.9,.4)}
+  88%,100%{clip-path:polygon(107% 0,107% 0,100% 100%,100% 100%);transform:translate3d(calc(var(--d) * 1.4%),0,0) scaleX(var(--d))}
+}
+@keyframes army-banner-glint{
+  0%,8%{transform:scaleX(0);opacity:0;animation-timing-function:cubic-bezier(.16,.84,.3,1)}
+  30%{transform:scaleX(1);opacity:1}
+  73%{transform:scaleX(1);opacity:.72}
+  86%,100%{transform:scaleX(1);opacity:0}
+}
+@keyframes army-banner-fade{0%{opacity:0}16%,74%{opacity:1}87%,100%{opacity:0}}
+@media (min-width:900px){
+  .army-banner{font-size:clamp(9.5px,calc(var(--army-w,var(--bw,580px)) * .025),14.5px);letter-spacing:.16em}
+}
+
+/* ---------- portraits on the board ---------- */
+/* The king that is checkmated tips over. For the classic piece the board tips its drawing; for a portrait
+   it is the picture that tips, not the group around it: that group carries the outline, and for Black the
+   mirroring, and the small tag in the corner must stay upright. Black's picture is mirrored, so it is
+   turned the other way to fall to the same side. */
+svg.board .pc.mated .pa image{transform-box:fill-box;transform-origin:50% 92%;transform:rotate(-20deg);animation:army-tilt .7s cubic-bezier(.3,1.5,.5,1) var(--at,0s) both}
+svg.board .pc.mated[data-p="k"] .pa image{transform:rotate(20deg)}
+@keyframes army-tilt{from{transform:rotate(0)}}
+/* The tag that says which chess piece a portrait is sits in the square's top right corner, where the mark
+   of a move (best, blunder ...) also goes. When both want it, the tag moves to the bottom left corner. */
+/* The board switches that class on a piece that is already drawn, so the tag slides across. */
+.pa .rt{pointer-events:none;transition:transform .16s cubic-bezier(.2,0,0,1)}
+.pa-low .rt{transform:translate(-68px,68px)}
+
+/* ---------- Settings: which army each side plays with ---------- */
+.army-side{display:flex;align-items:center;gap:8px;margin:16px 0 0;font:800 15px/1.3 var(--font-ui,system-ui,sans-serif);color:var(--ink)}
+.army-pip{display:block;width:24px;height:24px;flex:none}
+:root[data-page] .army-side+.pill-list{margin-top:8px}
+/* An army is named by its own folder, in as many words as it likes: a long name takes more lines, and a
+   name in one long word is broken, so the row never grows wider than the page. */
+.army-side+.pill-list button{max-width:100%;overflow-wrap:anywhere}
+:root[data-page] .army-side+.pill-list button{padding-top:6px;padding-bottom:6px}
+
+/* ---------- Settings: who is who in an army ---------- */
+.army-roster-head{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin:22px 0 10px;font:900 17px/1.25 var(--font-ui,system-ui,sans-serif);letter-spacing:-.01em;color:var(--ink)}
+.army-roster-head .army-pip+.army-pip{margin-left:-14px}
+.army-roster-head span{min-width:0;overflow-wrap:anywhere}
+.army-roster-head small{font:800 12px/1.5 var(--font-ui,system-ui,sans-serif);letter-spacing:.06em;text-transform:uppercase;padding:2px 9px;border-radius:8px;background:var(--s3);color:var(--ink2)}
+.army-roster{list-style:none;margin:0 0 20px;padding:0;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.army-card{display:grid;grid-template-columns:60px minmax(0,1fr);gap:12px;align-items:center;min-width:0;padding:8px 12px 8px 8px;
+  background:var(--s1);border:2px solid var(--line);border-radius:var(--r,14px)}
+/* The picture stands on a square of the board you chose: a dark one for White, a light one for Black. */
+.army-face{display:block;width:60px;height:60px;border-radius:10px;overflow:hidden;background:var(--walnut);box-shadow:inset 0 0 0 1px rgba(0,0,0,.1)}
+.army-face.b{background:var(--maple)}
+.army-face svg{display:block;width:100%;height:100%}
+.army-who{display:grid;gap:1px;min-width:0}
+.army-role{font:800 11px/1.35 var(--font-ui,system-ui,sans-serif);letter-spacing:.08em;text-transform:uppercase;color:var(--ink3)}
+.army-name{font:900 15.5px/1.2 var(--font-ui,system-ui,sans-serif);color:var(--ink);overflow-wrap:anywhere}
+.army-title{font:700 13.5px/1.3 var(--font-ui,system-ui,sans-serif);color:var(--ink2);overflow-wrap:anywhere}
+.army-style{display:flex;align-items:center;gap:7px;margin-top:3px;font:800 12.5px/1.3 var(--font-ui,system-ui,sans-serif);color:var(--ink2);overflow-wrap:anywhere}
+/* the colour of that piece's techniques, once they are known */
+.army-style i{flex:none;width:10px;height:10px;margin:0 2px 0 3px;border-radius:50%;background:var(--c);box-shadow:0 0 0 2px var(--s1),0 0 0 3.5px var(--c)}
+@media (min-width:520px){
+  .army-roster{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media (min-width:900px){
+  .army-roster{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+  .army-card{grid-template-columns:64px minmax(0,1fr)}
+  .army-face{width:64px;height:64px}
+  .army-roster-head{font-size:19px}
+}
+
+/* ---------- for those who asked for less motion ---------- */
+/* The strip still has to arrive and leave inside its 650 ms: a plain fade, nothing swept or drifting.
+   (The site's own rule switches every animation off; a strip that popped in and out would be harsher
+   than one that fades, so this one rule is said louder.) The pseudo-elements are not reached by the
+   site's rule, so they are stilled here. */
+@media (prefers-reduced-motion:reduce){
+  .army-banner{animation:army-banner-fade .65s linear both!important}
+  .army-banner::before,.army-banner::after{animation:none!important}
+  svg.board .pc.mated .pa image{animation:none!important}
+}

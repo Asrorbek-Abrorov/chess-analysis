@@ -144,6 +144,7 @@ function stageFinished() {
 }
 function renderCourse() {
   var L = state.train, c = L.course, flip = c.color === "b", chess = L.t.chess, o = { tints: {} }, fb;
+  var whose = slotsBrief(slotsOfChess(chess)); if (whose) o.slots = whose;      // which knight, bishop and rook is which, for an army's portraits; nothing while both sides play the classic pieces
   if (L.last) o.tints[L.last.from] = o.tints[L.last.to] = TINT.last;
   var mine = Math.ceil(L.moves.length / 2), doneMine = c.color === "w" ? Math.ceil(L.step / 2) : Math.floor(L.step / 2);
   if (L.status === "play") {

@@ -86,6 +86,7 @@ var VERDICT = {
 };
 function renderDrill() {
   var D = state.train, flip = D.color === "black", c = D.t.chess, fb = "", o = { tints: {} };
+  var whose = slotsBrief(slotsOfChess(c)); if (whose) o.slots = whose;      // which knight, bishop and rook is which, for an army's portraits; nothing while both sides play the classic pieces
   if (D.last) o.tints[D.last.from] = o.tints[D.last.to] = TINT.last;
   if (D.status === "you") {
     o = tapMarks(D.t, o);

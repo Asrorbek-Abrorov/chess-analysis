@@ -13,6 +13,7 @@ function cardSvg(G, whole) {
   var short = function (t, k) { t = String(t); return t.length > k ? t.slice(0, k - 1) + "…" : t; };
   var me = short(g.guest || state.user || "You", 18), opp = short(g.opp, 18), fen = G.fens[ply], info = boardInfo(fen), marks = { tints: {} };
   var cls = i >= 0 ? moveClass(G.sans, rep, i) : "";
+  info.classic = true;      // the card is a picture that stands on its own, with nothing but the drawn pieces in it: no army's portraits
   if (i >= 0) {
     marks.tints[G.moves[i].from] = marks.tints[G.moves[i].to] = cls ? MOVE_CLASS[cls].tint : TINT.last;
     if (cls && !whole) { marks.badge = { sq: G.moves[i].to, kind: cls }; if (calloutText(cls)) marks.callout = { sq: G.moves[i].to, kind: cls, text: calloutText(cls) }; }

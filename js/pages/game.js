@@ -32,6 +32,18 @@ function renderGame() {
   }
   if (F) marks.arrows = followArrows(F, F.step).concat(F.step ? [] : F.extra);
   else if (asked && asked.arrows.length) marks.arrows = asked.arrows;
+  // An army's portraits belong to pieces, not to kinds of piece: the board is told which knight, bishop and
+  // rook is which, from the moves of the game and then along the line that is being played on it (a retry,
+  // a line the coach shows). Nothing is added while both sides play the classic pieces.
+  if (armyThemed()) {
+    // Where the line starts: the better line of a mistake, like a retry, from the position before that move; a
+    // line of the coach's from the position on the board. The coach's line is not looked up by its own first
+    // position, which is not one of the game's when it shows a threat: there the same side moves again.
+    var lineOn = !R && F && (F.kind === "best" || F.step), base = R || (lineOn && F.kind === "best") ? i : lineOn ? G.ply : G.fens.indexOf(fen);
+    if (lineOn && base >= 0 && G.fens[base].split(" ")[0] !== String(F.base).split(" ")[0]) base = -1;      // not the line of this position after all: the board works the pieces out itself
+    var whose = base < 0 ? undefined : boardSlots(G.fens[0], G.moves, base, R ? R.t.chess.history({ verbose: true }) : lineOn ? F.moves.slice(0, F.step) : []);
+    if (whose) marks.slots = whose;
+  }
   var mine = i >= 0 && ((G.fens[i].split(" ")[1] === "w") === (g.color === "white"));
   var kind = rep && i >= 0 ? kindOf(rep, i) : "";
   var clk = i >= 0 ? clockAt(g, i) : null;

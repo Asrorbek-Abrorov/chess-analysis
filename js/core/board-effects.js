@@ -8,9 +8,12 @@
      4. the emblem pops and the label slides out of it (see topHtml and calloutLife)
    Two layers lie over the board while it plays: .fx-dim (the dimming, with the ring as a hole in it) and
    .fx-hero (the lit squares and a copy of the piece; the real piece is hidden until it has landed).
-   Any other change of the board stops it at once. With reduced motion it does not play at all. */
+   Any other change of the board stops it at once. With reduced motion it does not play at all.
+   On a board that draws an army's portraits the two copies wear what the pieces themselves wear, and the
+   landing plays that army's technique in place of the ring and specks of a capture. */
 var impact = null;                   // the scene that is playing
 var moved = null, impactSq = "";     // set by patchBoard: the piece syncPieces just moved onto impactSq, and where it came from
+                                     // (on a themed board also takenArt, the picture of what it took, and cap, the capture for the effects)
 var IMPACT_WAVE = 700;               // how long the ring takes to cross the board, in ms
 function stopImpact() {
   var I = impact; if (!I) return;
@@ -47,9 +50,12 @@ function startImpact(svg, sq, kind) {
   var code = real.dataset.p, lit = function (xy) { return ((xy[0] + xy[1]) / 100) % 2 === 0 ? "var(--maple)" : "var(--walnut)"; };
   var square = function (xy, id) { return '<rect' + (id ? ' class="' + id + '"' : '') + ' x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="' + lit(xy) + '"/>'; };
   var trail = (from ? [from].concat(squaresBetween(from, d)) : []).map(function (xy) { return square(xy); }).join("") + square(d, "land");
-  var pieceAt = function (c, cls) { return '<g class="' + cls + '" style="transform:translate(' + d[0] + 'px,' + d[1] + 'px)">' + pieceUse(c.toLowerCase(), c === c.toUpperCase()) + '</g>'; };
-  hero.innerHTML = '<g class="trail" opacity="0">' + trail + '</g>' + (m && m.taken ? pieceAt(m.taken, "gone") : '') +
-    '<ellipse class="shade" cx="' + (d[0] + 50) + '" cy="' + (d[1] + 88) + '" rx="30" ry="8" fill="rgba(0,0,0,.4)" opacity="0"/>' + pieceAt(code, "hp");
+  // art: what the piece itself shows, on a board that draws portraits. A copy made from the kind of piece alone
+  // would turn a portrait into the drawn piece for as long as the scene lasts.
+  var pieceAt = function (c, cls, art) { return '<g class="' + cls + '" style="transform:translate(' + d[0] + 'px,' + d[1] + 'px)">' + (art || pieceUse(c.toLowerCase(), c === c.toUpperCase())) + '</g>'; };
+  var worn = armyThemed() && real.hasAttribute("data-slot") ? real.innerHTML : "";
+  hero.innerHTML = '<g class="trail" opacity="0">' + trail + '</g>' + (m && m.taken ? pieceAt(m.taken, "gone", m.takenArt) : '') +
+    '<ellipse class="shade" cx="' + (d[0] + 50) + '" cy="' + (d[1] + 88) + '" rx="30" ry="8" fill="rgba(0,0,0,.4)" opacity="0"/>' + pieceAt(code, "hp", worn);
   wrap.appendChild(dim); wrap.appendChild(hero);
   real.style.visibility = "hidden";
   var I = impact = { svg: svg, dim: dim, hero: hero, real: real, timers: [], raf: 0, t0: performance.now(), Ts: Ts, cx: (d[0] + 50) * k, cy: (d[1] + 50) * k, k: k };
@@ -74,7 +80,7 @@ function startImpact(svg, sq, kind) {
   later(Ts, function () {
     hero.querySelector(".land").setAttribute("fill", col);
     var gone = hero.querySelector(".gone"); if (gone) gone.parentNode.removeChild(gone);
-    if (m && m.taken) captureFx(svg, sq, flip, m.taken);
+    if (m && m.taken && !(m.cap && captureDispatch(svg, m.cap))) captureFx(svg, sq, flip, m.taken);      // a themed army's technique, or the ring and specks
     sfx(good ? "shine" : "thud");
     hero.querySelector(".trail").animate([{ opacity: 1 }, { opacity: 0 }], { duration: 240, delay: 90, fill: "forwards" });
   });
@@ -119,15 +125,24 @@ function glide(el, a, b) {
   el.style.transition = "transform .18s cubic-bezier(.2,0,0,1)"; el.style.transform = "translate(" + b[0] + "px," + b[1] + "px)";
 }
 function slidePiece(from, to, flip) {
-  if (reducedMotion) return;
+  if (reducedMotion && !armyThemed()) return;
   var el = document.querySelector('svg.board .pc[data-at="' + to + '"]'); if (!el) return;
   var svg = el.parentNode, prev = boardSeen.prev || {}, cur = boardSeen.map || {}, was = prev[from], now = cur[to];
+  var themed = armyThemed() && el.hasAttribute("data-slot"), cap = null;      // a board that draws the armies' portraits; what its effects are told of a capture
   if (was && now && was.w === now.w && !cur[from]) {           // the board drawn before this one really is the position one move earlier
     var gone = prev[to] && prev[to].w !== now.w ? to : was.t === "p" && from[0] !== to[0] && !prev[to] ? to[0] + from[1] : "";      // a capture, or en passant
-    if (gone && prev[gone] && (gone === to || !cur[gone]) && svg.animate) {      // the taken piece fades out under the one that takes it
+    if (gone && !(prev[gone] && (gone === to || !cur[gone]))) gone = "";
+    // The board was drawn again for this move, so neither piece can be asked what it was: the mover's slot and
+    // the slot of the piece it took come from the position before. A pawn that takes and promotes is still the pawn.
+    if (gone && themed && prev[gone].w !== was.w) cap = { flip: flip, from: from, to: to, at: gone, mover: { code: pieceCode(was), slot: slotBefore(from, pieceCode(was), el) },
+      victim: { code: pieceCode(prev[gone]), slot: slotBefore(gone, pieceCode(prev[gone]), null) }, reduced: !!reducedMotion };
+    // Reduced motion: nothing slides and nothing fades, as before. Only a themed army's technique is shown, in its still form.
+    if (reducedMotion) { if (cap) captureDispatch(svg.parentNode, cap); return; }
+    if (gone && svg.animate) {                                 // the taken piece fades out under the one that takes it
       var xy = sqXY(gone, flip), ghost = svgEl("g", { "class": "pc" });
-      ghost.style.transform = "translate(" + xy[0] + "px," + xy[1] + "px)"; ghost.innerHTML = pieceUse(prev[gone].t, prev[gone].w);
-      captureFx(svg.parentNode, gone, flip, pieceCode(prev[gone]));
+      ghost.style.transform = "translate(" + xy[0] + "px," + xy[1] + "px)";
+      ghost.innerHTML = themed ? pieceArt(prev[gone].t, prev[gone].w, slotBefore(gone, pieceCode(prev[gone]), null)) : pieceUse(prev[gone].t, prev[gone].w);
+      if (!(cap && captureDispatch(svg.parentNode, cap))) captureFx(svg.parentNode, gone, flip, pieceCode(prev[gone]));      // an army without a technique for this piece: the ring and specks, as ever
       svg.insertBefore(ghost, el);
       ghost.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 190, easing: "ease-in", fill: "forwards" }).onfinish = function () { if (ghost.parentNode) ghost.parentNode.removeChild(ghost); };
     }
@@ -136,6 +151,7 @@ function slidePiece(from, to, flip) {
       glide(svg.querySelector('.pc[data-at="' + rookNow + '"]'), sqXY(rookNow === inner ? corner : inner, flip), sqXY(rookNow, flip));
     }
   }
+  if (reducedMotion) return;
   if (!skipSlide) glide(el, sqXY(from, flip), sqXY(to, flip));      // a piece you just dropped by hand is already in place
 }
 // A small burst from a square, for the moments worth marking: a solved position, a learned line, a win.

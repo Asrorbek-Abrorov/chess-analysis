@@ -96,11 +96,129 @@ function tintsHtml(info, flip, tints) {
   if (info.checked) { xy = sqXY(info.checked, flip); s += '<rect pointer-events="none" x="' + xy[0] + '" y="' + xy[1] + '" width="100" height="100" fill="url(#chk)"/>'; }      // the king is in check
   return s;
 }
+/* ---------- the armies on the board ----------
+   A side may play with portraits instead of the drawn set (core/army.js). A portrait belongs to one
+   piece, not to a kind of piece, so a board that draws them has to know which knight is which: its slot.
+   Everything below is for such a board only. A thumbnail, the share card and every board while both sides
+   play the classic army are drawn by exactly the code that drew them before. */
+function boardThemed(info) { return !info.classic && armyThemed(); }
+// What a page hands to the board as o.slots: which knight, bishop and rook is which after `ply` moves of
+// a game, and then after `line`, more moves played on from there (a retry, a line the coach shows).
+// Nothing at all while both sides play the classic army: the options, and with them the board's
+// signature, then stay what they were.
+function boardSlots(startFen, moves, ply, line) {
+  var s = slotsOfGame(startFen, moves, ply), k;
+  if (!s) return undefined;
+  for (k = 0; line && k < line.length; k++) s = slotStep(s, line[k]);
+  return slotsBrief(s);
+}
+// The slot of every piece of a position, asked for once and kept with the position.
+function boardSlotMap(info) {
+  var out = {}, sq;
+  if (info.slotOf) return info.slotOf;
+  for (sq in info.map) out[sq] = slotAt(info, sq);
+  info.slotOf = out;
+  return out;
+}
+// The slots of the last two positions drawn, in step with boardSeen: `map` and `prevMap` are the very
+// objects boardSeen.map and boardSeen.prev were when the slots were noted, which is how a reader can tell
+// that they still belong together. A piece that was just taken is no longer in the position, but its
+// portrait is wanted a moment longer (the copy that fades out, the capture effect), and so is the word
+// of the last position on which element is which piece.
+var boardWas = { map: null, slots: null, prevMap: null, prev: null };
+function boardRecall(info) {
+  var s = boardSlotMap(info);
+  if (boardWas.map === boardSeen.map) boardWas.slots = s;      // the same position again: its slots as this board has them
+  else boardWas = { map: boardSeen.map, slots: s, prevMap: boardWas.map, prev: boardWas.slots };
+}
+function boardWasSlots() { return boardWas.map === boardSeen.map && boardWas.prevMap === boardSeen.prev ? boardWas.prev : null; }
+// What the options add to a position, once boardSeen knows it. True for a board that draws portraits.
+function boardArmy(info, o) {
+  if (o.plain) info.classic = true;
+  if (o.slots) info.slots = o.slots;
+  if (!boardThemed(info)) return false;
+  info.low = o.badge && MOVE_CLASS[o.badge.kind] ? o.badge.sq : "";      // the emblem of a move sits where a portrait wears its role tag
+  boardRecall(info);
+  return true;
+}
+// The slot of the piece that stood on sq in the position drawn before this one (boardSeen.prev). That
+// position's own slots are asked first. Without them: the piece's element, if it still has one, then the
+// guess army.js makes from the positions it has seen.
+function slotBefore(sq, code, el) {
+  var t = code.toLowerCase(), p = (boardSeen.prev || {})[sq], there = !!p && pieceCode(p) === code, known = boardWasSlots(), s;
+  if (t === "p" || t === "k" || t === "q") return t;
+  s = there && known ? known[sq] || "" : "";
+  if (s.charAt(0) === t) return s;
+  s = el ? el.getAttribute("data-slot") || "" : "";
+  if (s.charAt(0) === t) return s;
+  s = there ? slotAt({ place: "", map: boardSeen.prev }, sq) : "";
+  return s.charAt(0) === t ? s : t;
+}
+// The inside of a themed piece. On the square whose top right corner carries the emblem of a move the
+// portrait's role tag would be covered: the class pa-low on the picture moves the tag (css/army.css).
+function pieceLook(t, white, slot, low) {
+  var art = pieceArt(t, white, slot), head = '<g class="pa pa-' + t + '"';
+  return low && art.indexOf(head) === 0 ? '<g class="pa pa-' + t + ' pa-low"' + art.slice(head.length) : art;
+}
+// Make a piece's element say which piece it is (data-slot) and which picture it shows (data-art, by which
+// army.js can tell that a picture has gone stale), and draw the picture again when it is no longer the
+// right one: another piece's portrait, a promotion, a portrait that has arrived since.
+function pieceDress(el, p, slot, redraw) {
+  var art = armyArtKey(p.w, p.t, slot);
+  if (redraw || (el.getAttribute("data-art") || "") !== art) el.innerHTML = pieceArt(p.t, p.w, slot);
+  if (el.getAttribute("data-slot") !== slot) el.setAttribute("data-slot", slot);
+  if (el.getAttribute("data-art") !== art) el.setAttribute("data-art", art);
+}
+// Put the mark for the emblem's square on the portrait that stands there, and take it off the others.
+function pieceTags(layer, low) {
+  Array.prototype.forEach.call(layer.querySelectorAll(".pc"), function (el) {
+    var art = el.firstElementChild;
+    if (el.dataset.at && art && art.classList.contains("pa")) art.classList.toggle("pa-low", !!low && el.dataset.at === low);
+  });
+}
+/* Which element is which piece. The board pairs elements with pieces by kind alone, which is all the
+   classic set needs: one white knight looks like the other. Portraits differ. So a knight, bishop or rook
+   whose own piece now stands elsewhere is sent there, even when another of its kind stands where it was
+   (the two then cross instead of swapping faces on the spot). An element's word for which piece it is
+   (data-slot) is believed only when the slots of the position it was drawn from (`was`) say the same.
+   have, spare: what syncPieces found, changed here. Returns { square: the element that goes there }. */
+function pieceOwners(have, spare, map, slots, was) {
+  var own = {}, sq, s, code, k, x, found;
+  var who = function (el) { var w = el.getAttribute("data-slot") || ""; return w && was[el.dataset.at] === w ? w : ""; };
+  for (sq in map) {
+    s = slots[sq];
+    if (!/^[nbr][12]$/.test(s)) continue;               // pawns, kings, queens and promoted pieces are not told apart
+    code = pieceCode(map[sq]);
+    if (have[sq] && who(have[sq]) === s) continue;      // it is on its square already
+    found = null;
+    for (k = 0; k < spare.length && !found; k++) if (spare[k].dataset.p === code && who(spare[k]) === s) found = spare.splice(k, 1)[0];
+    if (!found) for (x in have) if (x !== sq && slots[x] !== s && have[x].dataset.p === code && who(have[x]) === s) { found = have[x]; delete have[x]; break; }
+    if (!found) continue;                               // its own element is not on the board: whatever stands here is drawn again
+    if (have[sq]) { spare.push(have[sq]); delete have[sq]; }
+    own[sq] = found;
+  }
+  return own;
+}
+/* One piece moved and one was left over: is that a capture? Yes when they belong to different sides
+   and the one left over stood where the other landed, or is the pawn it passed. Two moves drawn at
+   once can leave a piece on a square its own side moved to; that is no capture.
+   Returns what captureDispatch (core/vfx-core.js) is told, or null. mv: { from, to, code }, as the piece
+   was before it moved: a pawn that takes and promotes is still the pawn. el: the element left over. */
+function boardCapture(mv, el, map, slots, was, flip) {
+  var at = el.dataset.at, vc = el.dataset.p, t = mv.code.toLowerCase(), a = fileRank(at), b = fileRank(mv.to), now = map[mv.to], s;
+  if ((vc === vc.toUpperCase()) === (mv.code === mv.code.toUpperCase())) return null;
+  if (at !== mv.to && !(t === "p" && now.t === "p" && vc.toLowerCase() === "p" && mv.from.charAt(0) !== mv.to.charAt(0) && a[0] === b[0] && at.charAt(1) === mv.from.charAt(1) && Math.abs(b[1] - a[1]) === 1)) return null;
+  s = was && typeof was[at] === "string" && was[at].charAt(0) === vc.toLowerCase() ? was[at] : el.getAttribute("data-slot") || "";
+  return { flip: flip, from: mv.from, to: mv.to, at: at, mover: { code: mv.code, slot: now.t === t ? slots[mv.to] : t },
+    victim: { code: vc, slot: s.charAt(0) === vc.toLowerCase() ? s : vc.toLowerCase() }, reduced: !!reducedMotion };
+}
 function piecesHtml(info, flip) {
-  var s = "";
+  var s = "", themed = boardThemed(info), slots = themed ? boardSlotMap(info) : null;
   for (var sq in info.map) {
     var p = info.map[sq], xy = sqXY(sq, flip);
-    s += '<g class="pc' + (sq === info.mated ? " mated" : "") + '" data-at="' + sq + '" data-p="' + pieceCode(p) + '" style="transform:translate(' + xy[0] + 'px,' + xy[1] + 'px)">' + pieceUse(p.t, p.w) + '</g>';
+    s += '<g class="pc' + (sq === info.mated ? " mated" : "") + '" data-at="' + sq + '" data-p="' + pieceCode(p) + '"' +
+      (themed ? ' data-slot="' + esc(slots[sq]) + '" data-art="' + esc(armyArtKey(p.w, p.t, slots[sq])) + '"' : '') +
+      ' style="transform:translate(' + xy[0] + 'px,' + xy[1] + 'px)">' + (themed ? pieceLook(p.t, p.w, slots[sq], sq === info.low) : pieceUse(p.t, p.w)) + '</g>';
   }
   return s;
 }
@@ -158,6 +276,7 @@ function boardSvg(fen, flip, o) {
     var keys = markKeys(o, info.place);
     fresh.arrows = keys[0] !== boardSeen.arrows; fresh.badge = keys[1] !== boardSeen.badge; boardSeen.arrows = keys[0]; boardSeen.badge = keys[1];
   }
+  boardArmy(info, o);
   return '<svg class="board' + (o.live ? " live" : "") + '" data-flip="' + (flip ? 1 : 0) + '" viewBox="0 0 800 800" role="img" aria-label="Chess board">' +
     '<g class="l-sq">' + squaresHtml(flip, o.plain) + '</g><g class="l-tint">' + tintsHtml(info, flip, o.tints || {}) + '</g>' +
     (o.plain ? "" : '<g class="l-mark" pointer-events="none">' + sketchKeptMarks(info.place, flip) + '</g>') +
@@ -167,7 +286,9 @@ function boardSvg(fen, flip, o) {
 /* Change a board that is on the screen into another position, without drawing it again.
    Pieces that moved slide to their new squares, a taken piece fades out under the one that takes it,
    and only the tints and marks are replaced. A jump to an unrelated position is shown at once. */
-function boardSig(fen, flip, o) { return fen.split(" ")[0] + (flip ? "|f|" : "|n|") + JSON.stringify(o || {}); }
+// The armies are part of it (nothing is added for classic against classic): another choice of pieces, or a
+// portrait that has arrived since, has to get past the check below even when the position is the same.
+function boardSig(fen, flip, o) { return fen.split(" ")[0] + (flip ? "|f|" : "|n|") + JSON.stringify(o || {}) + armySig(); }
 function patchBoard(svg, fen, flip, o) {
   o = o || {};
   var sig = boardSig(fen, flip, o);
@@ -175,10 +296,11 @@ function patchBoard(svg, fen, flip, o) {
   svg._sig = sig;
   stopImpact();
   svg.style.removeProperty("--at"); svg.style.removeProperty("--lab");
-  var info = boardInfo(fen), keys = markKeys(o, info.place);
+  var info = boardInfo(fen), keys = markKeys(o, info.place), stays = info.place === boardSeen.place;
   var fresh = { arrows: keys[0] !== boardSeen.arrows, badge: keys[1] !== boardSeen.badge };
   if (info.place !== boardSeen.place) { boardSeen.prev = boardSeen.map; boardSeen.map = info.map; boardSeen.place = info.place; }
   boardSeen.arrows = keys[0]; boardSeen.badge = keys[1];
+  if (boardArmy(info, o)) info.was = stays ? null : boardWasSlots();      // the slots of the position this board still shows, when they are known
   svg.setAttribute("class", "board" + (o.live ? " live" : ""));
   svg.querySelector(".l-tint").innerHTML = tintsHtml(info, flip, o.tints || {});
   moved = null; impactSq = o.callout && fresh.badge && !reducedMotion ? o.callout.sq : "";      // a key move lands here: its impact shows the capture
@@ -190,29 +312,37 @@ function patchBoard(svg, fen, flip, o) {
 }
 function syncPieces(svg, info, flip) {
   var layer = svg.querySelector(".l-pc"), map = info.map, have = {}, spare = [], need = [], landed = [], sq;
+  // themed boards only. slots: which piece stands where now. own: elements already paired with a square, as
+  // the pieces they are. went: every piece that changed square, with where it came from. cap: the capture.
+  var themed = boardThemed(info), slots = themed ? boardSlotMap(info) : null, own = {}, went = [], cap = null;
   Array.prototype.forEach.call(layer.querySelectorAll(".pc"), function (el) {
     var at = el.dataset.at, p = at ? map[at] : null;
     if (!at) return;                                    // a taken piece that is still fading out
     if (p && pieceCode(p) === el.dataset.p && !have[at]) have[at] = el; else spare.push(el);
   });
+  if (themed && info.was) own = pieceOwners(have, spare, map, slots, info.was);
   for (sq in map) if (!have[sq]) need.push(sq);
-  var calm = reducedMotion || need.length + spare.length > 6;      // too much changed to be one move: no animation
+  var calm = reducedMotion || need.length + spare.length + Object.keys(own).length > 6;      // too much changed to be one move: no animation
   need.forEach(function (sq) {
-    var p = map[sq], code = pieceCode(p), fr = fileRank(sq), best = -1, far = 99;
-    spare.forEach(function (el, k) {                   // the nearest spare piece of the same kind is the one that moved here
+    var p = map[sq], code = pieceCode(p), fr = fileRank(sq), best = -1, far = 99, mine = own[sq] || null;
+    if (!mine) spare.forEach(function (el, k) {        // the nearest spare piece of the same kind is the one that moved here
       if (el.dataset.p !== code) return;
       var a = fileRank(el.dataset.at), d = Math.max(Math.abs(a[0] - fr[0]), Math.abs(a[1] - fr[1]));
       if (d < far) { far = d; best = k; }
     });
-    if (best < 0 && p.t !== "p" && p.t !== "k" && (fr[1] === 7 || fr[1] === 0))      // a pawn that promotes here
+    if (!mine && best < 0 && p.t !== "p" && p.t !== "k" && (fr[1] === 7 || fr[1] === 0))      // a pawn that promotes here
       spare.forEach(function (el, k) {
         var a = fileRank(el.dataset.at);
         if (best < 0 && el.dataset.p === (p.w ? "P" : "p") && Math.abs(a[0] - fr[0]) <= 1 && Math.abs(a[1] - fr[1]) === 1) best = k;
       });
     var xy = sqXY(sq, flip), to = "translate(" + xy[0] + "px," + xy[1] + "px)", el;
-    if (best >= 0) {
-      el = spare.splice(best, 1)[0];
-      if (el.dataset.p !== code) { el.innerHTML = pieceUse(p.t, p.w); el.dataset.p = code; }
+    if (mine || best >= 0) {
+      el = mine || spare.splice(best, 1)[0];
+      if (themed) {                                     // noted before the element is told its new square
+        went.push({ from: el.dataset.at, to: sq, code: el.dataset.p });
+        pieceDress(el, p, slots[sq], el.dataset.p !== code);
+        el.dataset.p = code;
+      } else if (el.dataset.p !== code) { el.innerHTML = pieceUse(p.t, p.w); el.dataset.p = code; }
       el.dataset.at = sq; el.classList.remove("held");
       if (calm) { el.style.transition = "none"; el.style.transform = to; }
       else {
@@ -224,14 +354,21 @@ function syncPieces(svg, info, flip) {
         if (sq === impactSq) moved = { svg: svg, to: sq, from: was, taken: "" };
       }
     } else {
-      el = svgEl("g", { "class": "pc", "data-at": sq, "data-p": code });
-      el.style.transform = to; el.innerHTML = pieceUse(p.t, p.w); layer.appendChild(el);
+      el = svgEl("g", themed ? { "class": "pc", "data-at": sq, "data-p": code, "data-slot": slots[sq], "data-art": armyArtKey(p.w, p.t, slots[sq]) } : { "class": "pc", "data-at": sq, "data-p": code });
+      el.style.transform = to; el.innerHTML = themed ? pieceArt(p.t, p.w, slots[sq]) : pieceUse(p.t, p.w); layer.appendChild(el);
       if (!calm && el.animate) el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
     }
   });
+  // One piece moved and one is left over: on a themed board the effects are told who took whom.
+  if (themed && went.length === 1 && need.length === 1 && spare.length === 1) cap = boardCapture(went[0], spare[0], map, slots, info.was, flip);
   spare.forEach(function (el) {
     var at = el.dataset.at, a = fileRank(at);
-    if (calm || !el.animate) { layer.removeChild(el); return; }
+    if (calm || !el.animate) {
+      // With reduced motion the board itself shows nothing of a capture, and a classic piece's capture stays
+      // that way. A themed army's technique has a still, clean form for exactly this: it is asked for.
+      if (cap && reducedMotion) captureDispatch(svg, cap);
+      layer.removeChild(el); return;
+    }
     // taken by the piece that landed on its square, or a pawn taken in passing by the pawn that landed beside it
     var taken = landed.indexOf(at) >= 0 || (landed.length === 1 && el.dataset.p.toLowerCase() === "p" && fileRank(landed[0])[0] === a[0] && Math.abs(fileRank(landed[0])[1] - a[1]) === 1 && map[landed[0]].t === "p");
     el.removeAttribute("data-at");
@@ -239,9 +376,16 @@ function syncPieces(svg, info, flip) {
     var away = function () { if (el.parentNode) el.parentNode.removeChild(el); };
     el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 190, easing: "ease-in", fill: "forwards" }).onfinish = away;
     setTimeout(away, 600);                              // also when the animation never ran (the page was in the background)
-    if (taken && at === impactSq && moved) moved.taken = el.dataset.p;      // shown when the piece lands
-    else if (taken) captureFx(svg, at, flip, el.dataset.p);
+    if (taken && at === impactSq && moved) {            // shown when the piece lands
+      moved.taken = el.dataset.p;
+      if (themed) { moved.takenArt = el.innerHTML; moved.cap = cap; }      // the copy in that scene wears the same portrait, and the landing plays the technique
+    }
+    else if (taken && !(cap && captureDispatch(svg, cap))) captureFx(svg, at, flip, el.dataset.p);      // an army without a technique for this piece: the ring and specks, as ever
   });
+  if (themed) {
+    for (sq in have) pieceDress(have[sq], map[sq], slots[sq], false);      // a piece that stayed may be another of its kind now, or its portrait may have arrived
+    pieceTags(layer, info.low);
+  }
   Array.prototype.forEach.call(layer.querySelectorAll(".pc"), function (el) { el.classList.toggle("mated", !!info.mated && el.dataset.at === info.mated); });
 }
 // A capture: a ring spreads from the square and a few specks of the taken piece's colour fly off.

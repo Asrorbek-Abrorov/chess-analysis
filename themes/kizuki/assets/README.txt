@@ -1,0 +1,1 @@
+Portraits go here: p, k, q, r1, r2, b1, b2, n1, n2 with .png, .webp or .svg.\nA missing file falls back to the classic glyph.\nThe prompts are in ../ASSET_PROMPTS.md.\n

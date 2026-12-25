@@ -90,6 +90,7 @@ function streakFixMove(move) {             // while fixing, only the move under 
 }
 function renderStreak() {
   var S = state.train, c = S.course, flip = c.color === "b", o = { tints: {} }, line = c.lines[S.target], fb;
+  var whose = slotsBrief(slotsOfChess(S.t.chess)); if (whose) o.slots = whose;      // which knight, bishop and rook is which, for an army's portraits; nothing while both sides play the classic pieces
   if (S.last) o.tints[S.last.from] = o.tints[S.last.to] = S.status === "won" ? TINT.good : TINT.last;
   var want = S.lines[S.target][S.seq.length];
   var counter = '<div class="streak"><div><div class="small muted">Streak</div><div class="streak-num' + (S.status === "won" ? " up" : "") + '">×' + S.streak + '</div></div>' +

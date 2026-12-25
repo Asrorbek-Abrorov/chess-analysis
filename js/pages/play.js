@@ -79,12 +79,26 @@ function playReview() {                     // keep the game and open it in the 
     ur: 0, or: 0, tc: "against the coach", tcs: "", opening: "Game against the coach", family: "Unknown", pgn: movetext(c.pgn()), clk: [] };
   state.games.unshift(g); saveGames(); openGame(g.id);
 }
+// Which knight, bishop and rook is which, for an army's portraits; nothing while both sides play the classic
+// pieces. A game played on from a position of one of your games keeps the faces its review showed: the pieces
+// are followed through that game's moves first (it is read once, and used only if it does lead to the position
+// this game started from), then through the moves made here. Any other game starts from its own first position.
+function playSlots(P) {
+  var c = P.t.chess, from = P.returnGame, g, rp, head;
+  if (!armyThemed()) return undefined;
+  if (from && P.past === undefined) {
+    g = gameById(from.id); rp = g ? replay(g.pgn) : null; head = c.header();
+    P.past = rp && rp.fens[from.ply] && rp.fens[from.ply].split(" ")[0] === (head && head.FEN ? head.FEN : SLOT_FEN).split(" ")[0] ? { fen: rp.fens[0], moves: rp.moves.slice(0, from.ply) } : null;
+  }
+  return P.past ? boardSlots(P.past.fen, P.past.moves, P.past.moves.length, c.history({ verbose: true })) : slotsBrief(slotsOfChess(c));
+}
 function renderPlay() {
   if (holding()) { afterDrag = renderPlay; return; }           // don’t redraw the board under a piece that is being held
   var P = state.train, c = P.t.chess, flip = P.color === "black", o = { tints: {} }, hist = c.history({ verbose: true }), n = hist.length, say, verdict = "", btns;
   if (P.last) o.tints[P.last.from] = o.tints[P.last.to] = TINT.last;
   if (P.last && c.in_checkmate()) { o.badge = { sq: P.last.to, kind: "mate" }; o.callout = { sq: P.last.to, kind: "mate", text: calloutText("mate") }; }
   if (P.status === "you") { o = tapMarks(P.t, o); if (P.hint) o.arrow = P.hint; }
+  var whose = playSlots(P); if (whose) o.slots = whose;
   var last = P.last ? "<b>" + esc(P.last.san) + "</b>" : "";
   if (P.status === "over") {
     var how = c.in_stalemate() ? " by stalemate" : c.in_threefold_repetition() ? " by repetition" : c.insufficient_material() ? ": there isn’t enough left to give mate" : "";

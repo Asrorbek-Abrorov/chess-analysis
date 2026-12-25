@@ -46,3 +46,12 @@ implementation_plan.md
 fable_playbook.md
 # the mockups the redesign was chosen from: not part of the site
 design-preview/
+
+# --- piece armies: published themes; local-only files stay on this computer ---
+themes/*
+!themes/registry.js
+!themes/classic/
+!themes/demon-slayer/
+!themes/kizuki/
+themes/kizuki/ASSET_PROMPTS.md
+Chess Analyzer bot/tests/test_private_theme.py

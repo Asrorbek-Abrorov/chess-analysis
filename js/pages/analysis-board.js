@@ -113,6 +113,7 @@ function renderAnalysis() {
   if (holding()) { afterDrag = renderAnalysis; return; }       // don’t redraw the board under a piece that is being held
   var A = state.train, c = A.t.chess, fen = c.fen(), hist = c.history({ verbose: true }), o = tapMarks(A.t, { tints: {} });
   var last = hist.length ? hist[hist.length - 1] : null;
+  var whose = slotsBrief(slotsOfChess(c)); if (whose) o.slots = whose;      // which knight, bishop and rook is which, for an army's portraits; nothing while both sides play the classic pieces
   var sans = hist.map(function (m) { return m.san; });
   var g = A.grades[hist.length], bad = g === "blunder" || g === "mistake" || g === "inaccuracy";
   var grade = !last ? "" : c.in_checkmate() ? "mate" : bad ? g : !A.start && isBook(sans, hist.length) ? "book" : g || "";
